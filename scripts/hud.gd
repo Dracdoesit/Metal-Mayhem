@@ -178,13 +178,14 @@ func _weapon_panel() -> void:
 	v.add_child(row)
 	for w in Data.WEAPON_ORDER:
 		var cell := PanelContainer.new()
-		cell.custom_minimum_size = Vector2(72, 44)
+		cell.custom_minimum_size = Vector2(76, 58)
 		cell.add_theme_stylebox_override("panel", UI.panel_style(Color(0.1, 0.08, 0.07, 0.8), Color(0.3, 0.25, 0.2), 1))
 		var hb := HBoxContainer.new()
 		hb.alignment = BoxContainer.ALIGNMENT_CENTER
 		cell.add_child(hb)
 		var col: Color = Color(1, 0.8, 0.2) if w == "special" else (Color(1, 0.95, 0.8) if w == "mg" else Data.WEAPONS[w].color)
-		hb.add_child(UI.label(ICONS[w], 24, col, true, 3))
+		hb.add_theme_constant_override("separation", 2)
+		hb.add_child(ItemIcon.make(w, 48))
 		var n := UI.label("", 20, Color.WHITE, true, 3)
 		hb.add_child(n)
 		row.add_child(cell)

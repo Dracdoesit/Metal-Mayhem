@@ -1114,6 +1114,9 @@ func spawn_drop(pos: Vector3, kind: String) -> void:
 	var tag := Arena.pickup_label(type, col)
 	tag.position = Vector3(0, 1.8, 0)
 	n.add_child(tag)
+	var spr := Arena.pickup_sprite(type, arena)
+	spr.position = Vector3(0, 3.0, 0)
+	n.add_child(spr)
 	var l := OmniLight3D.new()
 	l.light_color = col
 	l.light_energy = 1.5

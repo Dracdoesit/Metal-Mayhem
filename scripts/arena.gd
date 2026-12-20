@@ -551,6 +551,9 @@ func _pad(pos: Vector3, type: String) -> void:
 	var tag := pickup_label(type, col)
 	tag.position = Vector3(0, 1.9, 0)
 	item.add_child(tag)
+	var spr := pickup_sprite(type, self)
+	spr.position = Vector3(0, 3.1, 0)
+	item.add_child(spr)
 	var beam := MeshInstance3D.new()
 	beam.mesh = MK.cyl(0.35, 0.9, 16.0, 10)
 	beam.material_override = MK.additive(col, 0.35)
@@ -571,6 +574,17 @@ static func pickup_name(type: String) -> String:
 	if PICKUP_NAMES.has(type):
 		return PICKUP_NAMES[type]
 	return Data.WEAPONS[type].name if Data.WEAPONS.has(type) else type.to_upper()
+
+## The item's picture, floating over the pickup and always facing the camera.
+static func pickup_sprite(type: String, host: Node) -> Sprite3D:
+	var s := Sprite3D.new()
+	s.texture = ItemIcon.texture(type, host)
+	s.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	s.pixel_size = 0.012
+	s.shaded = false
+	s.no_depth_test = false
+	s.alpha_cut = SpriteBase3D.ALPHA_CUT_DISABLED
+	return s
 
 ## Floating name over a pickup: always faces the camera, readable at about 60 m.
 static func pickup_label(type: String, col: Color) -> Label3D:
