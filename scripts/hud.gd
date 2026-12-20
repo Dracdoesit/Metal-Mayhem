@@ -35,6 +35,10 @@ var status_lbl: Label
 var combo_lbl: Label
 var lives_lbl: Label
 var score_lbl: Label
+var sp_box: PanelContainer
+var sp_lbl: Label
+var sp_bar: ProgressBar
+var _ready_t := 0.0
 var _shown_score := 0.0
 var _toast_t := 0.0
 var _big_t := 0.0
@@ -67,6 +71,7 @@ func bind(m: MatchScene) -> void:
 	root.add_child(vignette)
 	_status_panel()
 	_weapon_panel()
+	_special_meter()
 	_top()
 	radar = Radar.new()
 	radar.M = m
@@ -152,6 +157,59 @@ func _status_panel() -> void:
 	v.add_child(lives_lbl)
 	status_lbl = UI.label("", 18, Color(0.6, 0.9, 1.0), true)
 	v.add_child(status_lbl)
+
+## Special meter, just above the weapon bar: name, key, charges and a recharge bar.
+func _special_meter() -> void:
+	sp_box = UI.panel(Color(0.08, 0.04, 0.12, 0.85), Color(1, 0.8, 0.2, 0.9))
+	sp_box.anchor_left = 0.5
+	sp_box.anchor_right = 0.5
+	sp_box.anchor_top = 1.0
+	sp_box.anchor_bottom = 1.0
+	sp_box.offset_left = -300
+	sp_box.offset_right = 300
+	sp_box.offset_top = -186
+	sp_box.offset_bottom = -136
+	root.add_child(sp_box)
+	var h := HBoxContainer.new()
+	h.alignment = BoxContainer.ALIGNMENT_CENTER
+	h.add_theme_constant_override("separation", 10)
+	sp_box.add_child(h)
+	h.add_child(ItemIcon.make("special", 34))
+	sp_lbl = UI.label("", 22, Color(1, 0.85, 0.3), true, 4)
+	h.add_child(sp_lbl)
+	sp_bar = UI.bar(Color(1, 0.75, 0.15), 140, 12)
+	h.add_child(sp_bar)
+
+func special_ready() -> void:
+	_ready_t = 2.5
+	toast("SPECIAL READY!  Press " + _sp_key())
+	Sfx.play("pickup", null, 2.0, 1.4)
+
+func _sp_key() -> String:
+	return Game.bind_name(Game.binds_of("use_special")[0])
+
+## First matches: explain the driver's special and how it charges.
+func special_tip() -> void:
+	var p := UI.panel(Color(0.06, 0.03, 0.1, 0.92), Color(1, 0.8, 0.2, 0.95))
+	p.anchor_left = 0.5
+	p.anchor_right = 0.5
+	p.offset_left = -430
+	p.offset_right = 430
+	p.offset_top = 170
+	root.add_child(p)
+	var v := VBoxContainer.new()
+	p.add_child(v)
+	var d: Dictionary = M.player.def
+	v.add_child(UI.label("YOUR SPECIAL: " + d.get("sp", "SPECIAL"), 30, Color(1, 0.8, 0.2), true, 5))
+	var l := UI.label(d.get("spd", ""), 19, Color(0.95, 0.93, 0.9))
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size = Vector2(820, 0)
+	v.add_child(l)
+	v.add_child(UI.label("Press %s to use it.  You start with 1 charge and can hold 2.  It recharges over time, and every kill adds a charge instantly." % _sp_key(), 19, Color(0.6, 1, 0.65), true))
+	var tw := p.create_tween()
+	tw.tween_interval(9.0)
+	tw.tween_property(p, "modulate:a", 0.0, 0.8)
+	tw.tween_callback(p.queue_free)
 
 func _weapon_panel() -> void:
 	var p := UI.panel()
@@ -316,6 +374,12 @@ func tick(dt: float) -> void:
 	var left := M.enemies_remaining()
 	enemies_lbl.text = ("BOSS" if M.boss and not M.boss.dead else str(left) + (" ENEMY LEFT" if left == 1 else " ENEMIES LEFT"))
 	speed_lbl.text = str(int(absf(p.fwd_speed()) * 3.6)) + " KM/H"
+	var per: float = 16.0 * Game.special_mul()
+	sp_lbl.text = "%s  [%s]   %s" % [p.def.get("sp", "SPECIAL"), _sp_key(), ("READY x%d" % p.sig.n) if p.sig.n > 0 else "CHARGING"]
+	sp_bar.value = 100.0 if p.sig.n >= p.sig.max else p.sig.t / per * 100.0
+	_ready_t -= dt
+	sp_box.modulate = Color(1, 1, 1, 1) * (1.0 + (0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.02)) * 0.6 if _ready_t > 0.0 else 1.0)
+	sp_box.modulate.a = 1.0
 	_shown_score = move_toward(_shown_score, M.st.score, maxf(40.0, absf(M.st.score - _shown_score) * 6.0) * dt)
 	score_lbl.text = "SCORE " + str(int(_shown_score)) + ("    x" + str(M.mult).trim_suffix(".0") + " COMBO" if M.mult > 1.0 else "")
 	if M.boss:

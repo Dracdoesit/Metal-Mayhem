@@ -193,6 +193,7 @@ func _setup_input() -> void:
 		"fire_gun": ["m:1", KEY_E, KEY_ENTER, "b:" + str(JOY_BUTTON_RIGHT_SHOULDER)],
 		"weapon_next": ["m:2", KEY_Q, KEY_TAB, "m:5", "b:" + str(JOY_BUTTON_B), "b:" + str(JOY_BUTTON_DPAD_RIGHT)],
 		"weapon_prev": ["m:4", "b:" + str(JOY_BUTTON_DPAD_LEFT)],
+		"use_special": [KEY_F, "m:3"],
 		"look_back": [KEY_C, KEY_V, "b:" + str(JOY_BUTTON_RIGHT_STICK)],
 		"pause": [KEY_ESCAPE, KEY_P, "b:" + str(JOY_BUTTON_START)],
 		"mute": [KEY_M],
@@ -224,7 +225,7 @@ func _setup_input() -> void:
 # ---------------------------------------------------------------- key remapping
 ## Actions the player can rebind, in menu order, with their names on the controls screen.
 const REMAP := [["accelerate", "DRIVE"], ["brake", "BRAKE / REVERSE"], ["steer_left", "STEER LEFT"], ["steer_right", "STEER RIGHT"],
-	["fire_gun", "FIRE"], ["weapon_next", "NEXT ITEM"], ["turbo", "TURBO"], ["handbrake", "DRIFT"], ["look_back", "LOOK BACK"], ["pause", "PAUSE"]]
+	["fire_gun", "FIRE"], ["weapon_next", "NEXT ITEM"], ["use_special", "USE SPECIAL"], ["turbo", "TURBO"], ["handbrake", "DRIFT"], ["look_back", "LOOK BACK"], ["pause", "PAUSE"]]
 var _default_binds := {}
 
 ## The two keyboard/mouse slots of an action, as "k:<physical keycode>" or "m:<button>".

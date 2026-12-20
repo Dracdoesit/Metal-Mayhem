@@ -474,6 +474,7 @@ func _select(mode: String) -> void:
 		h.add_child(bar)
 		v.add_child(h)
 	v.add_child(UI.label("SPECIAL: " + d.sp, 28, Color(1, 0.8, 0.3), true, 4))
+	v.add_child(UI.label("Press %s in a match to use it. Holds 2 charges, recharges over time and on every kill." % Game.bind_name(Game.binds_of("use_special")[0]), 17, Color(0.6, 1, 0.65), true))
 	var spd := UI.label(d.spd, 19, Color(0.9, 0.9, 0.9))
 	spd.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	spd.custom_minimum_size = Vector2(520, 0)

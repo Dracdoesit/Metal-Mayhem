@@ -45,6 +45,7 @@ func _layout() -> void:
 		{"action": "weapon_next", "centre": Vector2(s.x - u * 3.1, s.y - u * 0.85), "r": u * 0.6, "label": "NEXT", "col": Color(0.4, 0.8, 1.0), "id": -1},
 		{"action": "turbo", "centre": Vector2(s.x - u * 1.0, s.y - u * 3.35), "r": u * 0.6, "label": "TURBO", "col": Color(0.3, 0.6, 1.0), "id": -1},
 		{"action": "handbrake", "centre": Vector2(s.x - u * 2.75, s.y - u * 2.45), "r": u * 0.6, "label": "DRIFT", "col": Color(1.0, 0.85, 0.3), "id": -1},
+		{"action": "use_special", "centre": Vector2(s.x - u * 2.65, s.y - u * 4.0), "r": u * 0.62, "label": "SPECIAL", "col": Color(0.9, 0.5, 1.0), "id": -1},
 		{"action": "pause", "centre": Vector2(s.x * 0.5 + 230.0, u * 0.55), "r": u * 0.38, "label": "II", "col": Color(0.9, 0.9, 0.9), "id": -1},
 	]
 	queue_redraw()

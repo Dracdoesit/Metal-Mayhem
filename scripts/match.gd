@@ -54,6 +54,7 @@ var _respawn_t := -1.0
 ## Player's match stats, scored on the results screen and fed into challenges.
 var st := {"kills": 0, "best_streak": 0, "doubles": 0, "dmg": 0.0, "missiles": 0, "specials": 0, "pickups": 0, "score": 0, "lives_lost": 0}
 var mult := 1.0
+var _sig_last := 1
 
 func setup(lvl: String, player_key: String, foe_keys: Array, boss_key := "") -> void:
 	current = self
@@ -199,6 +200,8 @@ func _process(dt: float) -> void:
 		state = "play"
 		hud.big("FIGHT!", 1.0)
 		Sfx.play("horn", null, -2.0, 1.3)
+		if Game.profile.matches < 3 and touch == null:
+			hud.special_tip()
 	elif state == "intro":
 		var n := int(ceil(_intro_len - state_t))
 		if n <= 3 and n >= 1:
@@ -261,6 +264,15 @@ func _player_input() -> void:
 	var held := Input.is_action_pressed("fire_gun")
 	i.fire = playing and held and player.sel == "mg"
 	i.special = playing and Input.is_action_just_pressed("fire_gun") and player.sel != "mg"
+	# dedicated special key: fires the driver's power whatever is selected
+	if playing and Input.is_action_just_pressed("use_special") and player.sig.n >= 1 and player.sp_cd <= 0.0 and player.frozen <= 0.0:
+		var keep := player.sel
+		player.sel = "special"
+		use_selected(player)
+		player.sel = keep
+	if player.sig.n >= 1 and _sig_last < 1:
+		hud.special_ready()
+	_sig_last = player.sig.n
 	_look_back = Input.is_action_pressed("look_back")
 
 func _unhandled_input(e: InputEvent) -> void:
