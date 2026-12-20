@@ -1005,6 +1005,9 @@ func spawn_drop(pos: Vector3, kind: String) -> void:
 	n.global_position = pos + Vector3(0, 1.4, 0)
 	var col: Color = Data.WEAPONS[type].color if Data.WEAPONS.has(type) else Color(0.2, 1.0, 0.4)
 	arena._pickup_icon(n, type, col)
+	var tag := Arena.pickup_label(type, col)
+	tag.position = Vector3(0, 1.8, 0)
+	n.add_child(tag)
 	var l := OmniLight3D.new()
 	l.light_color = col
 	l.light_energy = 1.5

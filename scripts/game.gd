@@ -10,7 +10,7 @@ var mode := "tour"      # "tour" or "battle"
 var driver := "viper"
 var stage := 0
 var lives := 3
-var battle_level := "scrapyard"
+var battle_level := "downtown"
 var battle_foes := 5
 
 func _ready() -> void:

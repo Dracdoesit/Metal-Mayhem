@@ -16,7 +16,7 @@ var weather: GPUParticles3D
 var spawn_points: Array[Vector3] = []
 var spawn_heads: Array[float] = []
 var flood_lights: Array[SpotLight3D] = []
-var district: District
+var district                  # District (ring around a coliseum) or City (whole-city map)
 var S_in := 110.0             # half-size of the central coliseum (equals S on boss arenas)
 var secret_found := false
 var _nav_edges: Array = []
@@ -28,6 +28,17 @@ func build(level_key: String) -> void:
 	S = L.S
 	S_in = L.get("S_in", S)
 	theme = L.theme
+	if L.has("city"):
+		_environment()
+		_ground()
+		district = City.new()
+		district.build(self, S, level_key, L.city)
+		_weather()
+		spawn_points = district.spawns
+		spawn_heads = district.spawn_heads
+		S_in = 0.0
+		_batch_statics()
+		return
 	_environment()
 	_ground()
 	_walls()
@@ -246,7 +257,8 @@ func _environment() -> void:
 	# floodlight towers in the corners
 	for sx in [-1, 1]:
 		for sz in [-1, 1]:
-			_flood_tower(Vector3(sx * (S + 10), 0, sz * (S + 10)))
+			if not L.has("city"):
+				_flood_tower(Vector3(sx * (S + 10), 0, sz * (S + 10)))
 
 func _apply_quality() -> void:
 	var q: String = Game.settings.gfx
@@ -307,6 +319,8 @@ func _ground_mat() -> Material:
 			return MK.surf(Color(0.82, 0.86, 0.92), {"albedo2": Color(0.3, 0.34, 0.4), "albedo3": Color(0.55, 0.62, 0.7), "grime": 0.45, "variation": 0.6, "cracks": 0.3, "roughness": 0.55, "rough_var": 0.5, "tex_scale": 0.06, "normal_strength": 0.8, "world": true})
 		"scorch":
 			return MK.surf(Color(0.17, 0.11, 0.08), {"albedo2": Color(0.04, 0.03, 0.02), "albedo3": Color(0.35, 0.12, 0.04), "grime": 0.6, "variation": 0.7, "cracks": 1.0, "roughness": 0.85, "tex_scale": 0.06, "normal_strength": 1.4, "world": true})
+		"asphalt_dry":
+			return MK.surf(Color(0.2, 0.2, 0.21), {"albedo2": Color(0.08, 0.08, 0.085), "albedo3": Color(0.27, 0.27, 0.28), "grime": 0.35, "variation": 0.3, "cracks": 0.35, "roughness": 0.85, "rough_var": 0.2, "tex_scale": 0.08, "normal_strength": 0.6, "world": true})
 		"asphalt":
 			return MK.surf(Color(0.11, 0.11, 0.13), {"albedo2": Color(0.03, 0.03, 0.04), "albedo3": Color(0.18, 0.18, 0.2), "grime": 0.5, "variation": 0.4, "cracks": 0.6, "roughness": 0.6, "rough_var": 0.6, "wet": 1.0, "tex_scale": 0.07, "normal_strength": 0.9, "world": true})
 		"steel":
@@ -331,6 +345,8 @@ func _ground() -> void:
 	pm.subdivide_width = 8
 	var mi := MK.add(body, pm, _ground_mat())
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if L.has("city"):
+		return
 	# painted arena markings
 	var lm := MK.surf(Color(0.75, 0.6, 0.1) if not theme.neon else Color(0.9, 0.9, 0.95), {"grime": 0.8, "variation": 0.5, "roughness": 0.8, "tex_scale": 0.1, "world": true, "albedo2": Color(0.2, 0.18, 0.15)})
 	var Sm: float = L.get("S_in", S)
@@ -522,6 +538,17 @@ func _pad(pos: Vector3, type: String) -> void:
 	item.position = Vector3(0, 1.6, 0)
 	n.add_child(item)
 	_pickup_icon(item, type, col)
+	item.scale = Vector3.ONE * 1.5
+	# what it is, readable from down the street, and a light beam to spot it from afar
+	var tag := pickup_label(type, col)
+	tag.position = Vector3(0, 1.9, 0)
+	item.add_child(tag)
+	var beam := MeshInstance3D.new()
+	beam.mesh = MK.cyl(0.35, 0.9, 16.0, 10)
+	beam.material_override = MK.additive(col, 0.35)
+	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	beam.position = Vector3(0, 6.5, 0)
+	item.add_child(beam)
 	var l := OmniLight3D.new()
 	l.light_color = col
 	l.light_energy = 1.6
@@ -529,6 +556,26 @@ func _pad(pos: Vector3, type: String) -> void:
 	l.position = Vector3(0, 1.4, 0)
 	n.add_child(l)
 	pads.append({"pos": pos, "type": type, "node": n, "item": item, "light": l, "t": 0.0, "col": col})
+
+const PICKUP_NAMES := {"health": "HEALTH", "turbo": "TURBO"}
+
+static func pickup_name(type: String) -> String:
+	if PICKUP_NAMES.has(type):
+		return PICKUP_NAMES[type]
+	return Data.WEAPONS[type].name if Data.WEAPONS.has(type) else type.to_upper()
+
+## Floating name over a pickup: always faces the camera, readable at about 60 m.
+static func pickup_label(type: String, col: Color) -> Label3D:
+	var t := Label3D.new()
+	t.text = pickup_name(type)
+	t.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	t.font_size = 64
+	t.outline_size = 16
+	t.pixel_size = 0.011
+	t.modulate = col.lightened(0.35)
+	t.outline_modulate = Color(0, 0, 0, 0.85)
+	t.fixed_size = false
+	return t
 
 func _pickup_icon(item: Node3D, type: String, col: Color) -> void:
 	var gm := MK.glow(col, 3.0)
@@ -713,6 +760,9 @@ func _weather() -> void:
 	match w:
 		"embers":
 			weather = FX.particles("weather_embers", 300, 6.0, "add", FX.tex_soft(), 1.0, false, 2.0)
+		"snow_light":
+			weather = FX.particles("weather_snow", 500, 8.0, "mix", FX.tex_soft(), 1.0)
+			(weather.draw_pass_1.material as StandardMaterial3D).shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		"snow":
 			weather = FX.particles("weather_snow", 1200, 8.0, "mix", FX.tex_soft(), 1.0)
 			(weather.draw_pass_1.material as StandardMaterial3D).shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -769,6 +819,8 @@ func nav_points() -> Array:
 	var pts: Array = []
 	if district:
 		pts.append_array(district.nav)
+	if district is City:
+		return pts
 	for i in 12:
 		var a := TAU * i / 12.0
 		pts.append(Vector3(sin(a), 0, cos(a)) * S_in * 0.55)

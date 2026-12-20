@@ -13,7 +13,9 @@ func _draw() -> void:
 	draw_circle(c, R, Color(0.03, 0.03, 0.03, 0.72))
 	draw_arc(c, R - 1, 0, TAU, 64, Color(1, 0.55, 0.1, 0.9), 2.0, true)
 	var S: float = M.level.S
-	var sc := (R - 8) / (S * 1.05)
+	var city: bool = M.arena.district is City
+	# whole-city maps: show about 170 m around the player instead of the whole map
+	var sc := (R - 8) / ((S if not city else 90.0) * 1.05)
 	var p := M.player
 	var pp := p.global_position
 	var yaw := p.heading()
@@ -27,6 +29,20 @@ func _draw() -> void:
 		var a: Vector2 = xf.call(corners[i])
 		var b: Vector2 = xf.call(corners[(i + 1) % 4])
 		_seg(a, b, c, R, Color(0.8, 0.7, 0.6, 0.8), 2.0)
+	if city:
+		for bl in M.arena.district.blocks:
+			if bl.h < 1.0:
+				continue
+			var hs: Vector2 = bl.size / 2.0
+			var poly := PackedVector2Array()
+			var inside := false
+			for k in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+				var q: Vector2 = xf.call(bl.pos + Vector3(k.x * hs.x, 0, k.y * hs.y))
+				poly.append(q)
+				inside = inside or q.distance_to(c) < R
+			if inside:
+				var tall: bool = bl.h > 11.0
+				draw_colored_polygon(poly, Color(0.55, 0.55, 0.6, 0.45) if tall else Color(0.45, 0.6, 0.75, 0.4))
 	for pl in M.level.plateaus:
 		var q: Vector2 = xf.call(Vector3(pl.x, 0, pl.z))
 		if q.distance_to(c) < R:

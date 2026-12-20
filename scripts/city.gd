@@ -1,0 +1,650 @@
+class_name City
+extends RefCounted
+## A whole-city battleground. Avenues run in a grid out to the boundary; every block between
+## them is one of:
+##   tower    one to four buildings with alleys between them
+##   rooftop  a building with a ramp up to its roof; pairs are linked by a skybridge over the street
+##   hall     a covered building you drive straight through
+##   park     grass, trees, hills to jump and a few pickups
+##   plaza    an open square with a landmark in the middle and pickups around it
+##   lot      a yard or car park with props to blow up
+##   vault    the secret: a sealed block with one hidden way in and rare pickups
+## On top of the grid: an elevated highway with ramps at both ends, a covered tunnel street,
+## pickups at the crossroads, and the street graph the AI navigates by.
+##
+## cfg (from the level's "city" entry):
+##   pitch [min, max]   distance between avenues
+##   tower_h [min, max] tower heights
+##   park, hall, lot    share of blocks of that kind
+##   palette            facade colours
+##   night              lit windows, street lights; otherwise daylight glass
+##   edge               "wall", "water" or "cliff": what lies past the boundary
+##   block_ground       ground colour inside blocks (sidewalks, plazas)
+##   grass              park colour
+##   props              prop kinds for lots and street clutter
+##   landmark           "fountain", "statue", "tower", "dish" or "crane"
+
+const ROAD := 18.0
+const SIDEWALK := 3.0
+
+var A: Arena
+var S := 260.0
+var cfg: Dictionary
+var rng := RandomNumberGenerator.new()
+var xs: Array[float] = []     # avenue centre lines along x (streets running along z)
+var zs: Array[float] = []     # avenue centre lines along z (streets running along x)
+var blocks: Array = []        # {pos, size: Vector2, h, type}
+var nav: Array[Vector3] = []
+var spawns: Array[Vector3] = []
+var spawn_heads: Array[float] = []
+var secret_rect := Rect2()
+var hw_i := -1                # index into xs of the highway street
+var _mats := {}
+
+func build(arena: Arena, s: float, seed_key: String, c: Dictionary) -> void:
+	A = arena
+	S = s
+	cfg = c
+	rng.seed = hash(seed_key + "city")
+	_lines()
+	hw_i = xs.size() / 2
+	var grid := []
+	for i in xs.size() - 1:
+		for j in zs.size() - 1:
+			var x0 := xs[i] + ROAD / 2.0
+			var x1 := xs[i + 1] - ROAD / 2.0
+			var z0 := zs[j] + ROAD / 2.0
+			var z1 := zs[j + 1] - ROAD / 2.0
+			grid.append({"i": i, "j": j, "c": Vector3((x0 + x1) / 2.0, 0, (z0 + z1) / 2.0), "hx": (x1 - x0) / 2.0, "hz": (z1 - z0) / 2.0, "type": ""})
+	_assign(grid)
+	for b in grid:
+		_block_ground(b)
+		match b.type:
+			"tower": _tower(b)
+			"rooftop": _rooftop(b)
+			"hall": _hall(b)
+			"park": _park(b)
+			"plaza": _plaza(b)
+			"lot": _lot(b)
+			"vault": _vault(b)
+	_skybridges(grid)
+	_boundary()
+	_highway()
+	_tunnel(grid)
+	_streets()
+	_nav_and_spawns()
+
+# ---------------------------------------------------------------- layout
+
+func _lines() -> void:
+	var span := 2.0 * S - ROAD
+	var pitch: Array = cfg.get("pitch", [62.0, 78.0])
+	var avg: float = (pitch[0] + pitch[1]) / 2.0
+	for arr in [xs, zs]:
+		var n := maxi(3, int(round(span / avg)))
+		for k in n + 1:
+			var t := -span / 2.0 + span * k / n
+			if k > 0 and k < n:
+				t += rng.randf_range(-1.0, 1.0) * (pitch[1] - pitch[0]) * 0.3
+			arr.append(t)
+
+func _assign(grid: Array) -> void:
+	for b in grid:
+		b.type = "tower"
+	# the block nearest the centre is the plaza; corners can hold the vault
+	var best = grid[0]
+	for b in grid:
+		if b.c.length() < best.c.length():
+			best = b
+	best.type = "plaza"
+	var corners := grid.filter(func(b): return (b.i == 0 or b.i == xs.size() - 2) and (b.j == 0 or b.j == zs.size() - 2))
+	corners[rng.randi_range(0, corners.size() - 1)].type = "vault"
+	var free := grid.filter(func(b): return b.type == "tower")
+	free.shuffle()
+	var n := free.size()
+	var quota := [["park", cfg.get("park", 0.14)], ["hall", cfg.get("hall", 0.12)], ["lot", cfg.get("lot", 0.12)]]
+	var k := 0
+	for q in quota:
+		for m in int(round(n * q[1])):
+			if k < free.size():
+				free[k].type = q[0]
+				k += 1
+	# rooftop pairs: neighbours across a street running along z (not the highway street)
+	var pairs := 0
+	for b in grid:
+		if pairs >= 4 or b.type != "tower" or b.i + 1 == hw_i:
+			continue
+		for o in grid:
+			if o.i == b.i + 1 and o.j == b.j and o.type == "tower" and rng.randf() < 0.6:
+				b.type = "rooftop"
+				o.type = "rooftop"
+				b.pair = o
+				pairs += 1
+				break
+	for b in grid:
+		if b.type == "tower" and rng.randf() < 0.1:
+			b.type = "rooftop"
+
+# ---------------------------------------------------------------- materials
+
+func _mat(kind: String, col := Color.BLACK) -> Material:
+	var key := kind + str(col)
+	if _mats.has(key):
+		return _mats[key]
+	var night: bool = cfg.get("night", false)
+	var m: Material
+	match kind:
+		"facade":
+			m = MK.surf(col, {"roughness": 0.75, "panel": 3.5, "grime": 0.35, "variation": 0.35, "world": true, "tex_scale": 0.09, "normal_strength": 0.5, "edge_wear": 0.2})
+		"window":
+			if night:
+				m = MK.glow([Color(1.0, 0.78, 0.45), Color(0.6, 0.85, 1.0), Color(1, 0.3, 0.8)][rng.randi_range(0, 2)], 2.8)
+			else:
+				var g := StandardMaterial3D.new()
+				g.albedo_color = Color(0.16, 0.24, 0.32)
+				g.metallic = 0.85
+				g.roughness = 0.08
+				g.emission_enabled = true
+				g.emission = Color(0.1, 0.16, 0.22)
+				m = g
+		"sidewalk":
+			m = MK.surf(cfg.get("block_ground", Color(0.52, 0.5, 0.47)), {"roughness": 0.85, "panel": 2.0, "grime": 0.3, "variation": 0.3, "world": true, "tex_scale": 0.08, "normal_strength": 0.4})
+		"grass":
+			m = MK.surf(cfg.get("grass", Color(0.24, 0.42, 0.16)), {"albedo3": cfg.get("grass", Color(0.24, 0.42, 0.16)).lightened(0.25), "roughness": 0.95, "variation": 0.6, "grime": 0.2, "world": true, "tex_scale": 0.07, "normal_strength": 0.7})
+		"deck":
+			m = MK.surf(Color(0.36, 0.36, 0.38), {"roughness": 0.8, "panel": 4.0, "grime": 0.4, "world": true, "tex_scale": 0.1, "normal_strength": 0.5})
+		"hazard":
+			m = MK.surf(Color(0.9, 0.7, 0.05), {"stripes": 1.4, "stripe_color": Color(0.06, 0.05, 0.04), "roughness": 0.6, "grime": 0.4, "world": true, "edge_wear": 0.4})
+		"paint":
+			m = MK.glow(Color(0.92, 0.9, 0.8), 0.25) if not night else MK.glow(Color(0.9, 0.9, 1.0), 0.9)
+		"yellow":
+			m = MK.glow(Color(0.95, 0.75, 0.1), 0.3) if not night else MK.glow(Color(1.0, 0.75, 0.1), 1.2)
+		"lamp":
+			m = MK.glow(Color(1.0, 0.85, 0.6), 6.0 if night else 1.5)
+		"trunk":
+			m = MK.surf(Color(0.3, 0.2, 0.12), {"roughness": 0.95, "variation": 0.4})
+		"leaf":
+			m = MK.surf(cfg.get("leaf", Color(0.2, 0.45, 0.15)), {"roughness": 0.9, "variation": 0.7, "albedo3": cfg.get("leaf", Color(0.2, 0.45, 0.15)).lightened(0.3), "tex_scale": 0.8})
+		"metal":
+			m = MK.metal(Color(0.32, 0.32, 0.34), 0.5)
+		"water":
+			var w := StandardMaterial3D.new()
+			w.albedo_color = Color(0.08, 0.3, 0.42)
+			w.metallic = 0.3
+			w.roughness = 0.05
+			m = w
+	_mats[key] = m
+	return m
+
+func _palette() -> Color:
+	var p: Array = cfg.get("palette", [Color(0.6, 0.55, 0.5)])
+	return p[rng.randi_range(0, p.size() - 1)]
+
+# ---------------------------------------------------------------- helpers
+
+func _box(size: Vector3, pos: Vector3, mat: Material, rot_y := 0.0, shadows := true) -> StaticBody3D:
+	var b := StaticBody3D.new()
+	b.collision_layer = 1
+	b.position = pos + Vector3(0, size.y / 2.0, 0)
+	b.rotation.y = rot_y
+	A.add_child(b)
+	MK.add(b, MK.box(size), mat, Vector3.ZERO, Vector3.ZERO, Vector3.ONE, shadows)
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = size
+	cs.shape = bs
+	b.add_child(cs)
+	return b
+
+func _deco(mesh: Mesh, mat: Material, pos: Vector3, rot := Vector3.ZERO, shadows := false) -> void:
+	MK.add(A, mesh, mat, pos, rot, Vector3.ONE, shadows)
+
+func _light(pos: Vector3, col: Color, energy: float, r: float) -> void:
+	var o := OmniLight3D.new()
+	o.position = pos
+	o.light_color = col
+	o.light_energy = energy
+	o.omni_range = r
+	o.omni_attenuation = 1.3
+	A.add_child(o)
+
+## Wedge ramp rising along local +z from 0 to h over length l; rotation y = a.
+func _ramp(pos: Vector3, w: float, l: float, h: float, a: float) -> void:
+	var wedge := MK.hull8([Vector3(-w / 2, 0, -l / 2), Vector3(w / 2, 0, -l / 2), Vector3(w / 2, 0, l / 2), Vector3(-w / 2, 0, l / 2),
+		Vector3(-w / 2, 0.02, -l / 2), Vector3(w / 2, 0.02, -l / 2), Vector3(w / 2, h, l / 2), Vector3(-w / 2, h, l / 2)])
+	A._static_mesh(wedge, _mat("deck"), pos, Vector3(0, a, 0))
+	for sx in [-1, 1]:
+		_deco(MK.box(Vector3(0.3, 0.3, sqrt(l * l + h * h))), _mat("hazard"), pos + Vector3(sx * (w / 2 + 0.15), h / 2.0 + 0.15, 0).rotated(Vector3.UP, a) - Vector3(0, 0, 0), Vector3(-atan2(h, l), a, 0))
+
+func _pad(pos: Vector3, pool: Array) -> void:
+	A._pad(pos, pool[rng.randi_range(0, pool.size() - 1)])
+
+func _record(c: Vector3, hx: float, hz: float, h: float, type: String) -> void:
+	blocks.append({"pos": c, "size": Vector2(hx * 2.0, hz * 2.0), "h": h, "type": type})
+
+func _windows(c: Vector3, w: float, d: float, h: float) -> void:
+	var win := _mat("window")
+	var night: bool = cfg.get("night", false)
+	var floors := int(h / 3.6)
+	for f in range(1, floors):
+		if night and rng.randf() < 0.35:
+			continue
+		var y := c.y + f * 3.6
+		for s in [-1, 1]:
+			_deco(MK.box(Vector3(w * 0.86, 1.6, 0.12)), win, Vector3(c.x, y, c.z + s * (d / 2.0 + 0.07)))
+			_deco(MK.box(Vector3(0.12, 1.6, d * 0.86)), win, Vector3(c.x + s * (w / 2.0 + 0.07), y, c.z))
+
+# ---------------------------------------------------------------- blocks
+
+func _block_ground(b: Dictionary) -> void:
+	var mat := _mat("grass") if b.type == "park" else _mat("sidewalk")
+	_deco(MK.box(Vector3(b.hx * 2.0, 0.08, b.hz * 2.0)), mat, b.c + Vector3(0, 0.0, 0))
+	# kerb edge line so blocks read from the street
+	_deco(MK.box(Vector3(b.hx * 2.0 + 0.4, 0.1, 0.4)), _mat("paint"), b.c + Vector3(0, 0.01, b.hz))
+	_deco(MK.box(Vector3(b.hx * 2.0 + 0.4, 0.1, 0.4)), _mat("paint"), b.c + Vector3(0, 0.01, -b.hz))
+	_deco(MK.box(Vector3(0.4, 0.1, b.hz * 2.0)), _mat("paint"), b.c + Vector3(b.hx, 0.01, 0))
+	_deco(MK.box(Vector3(0.4, 0.1, b.hz * 2.0)), _mat("paint"), b.c + Vector3(-b.hx, 0.01, 0))
+
+func _tower(b: Dictionary) -> void:
+	var hx: float = b.hx - SIDEWALK
+	var hz: float = b.hz - SIDEWALK
+	var th: Array = cfg.get("tower_h", [14.0, 40.0])
+	# split into 1, 2 or 4 buildings with drivable alleys between them
+	var split := rng.randi_range(0, 2)
+	var alley := 9.0
+	var parts := []
+	if split == 0 or hx < 18.0 or hz < 18.0:
+		parts.append([b.c, hx, hz])
+	elif split == 1:
+		var along_x := rng.randf() < 0.5
+		for s in [-1, 1]:
+			if along_x:
+				parts.append([b.c + Vector3(s * (hx + alley / 2.0) / 2.0, 0, 0), (hx - alley / 2.0) / 2.0, hz])
+			else:
+				parts.append([b.c + Vector3(0, 0, s * (hz + alley / 2.0) / 2.0), hx, (hz - alley / 2.0) / 2.0])
+		nav.append(b.c)
+	else:
+		for sx in [-1, 1]:
+			for sz in [-1, 1]:
+				parts.append([b.c + Vector3(sx * (hx + alley / 2.0) / 2.0, 0, sz * (hz + alley / 2.0) / 2.0), (hx - alley / 2.0) / 2.0, (hz - alley / 2.0) / 2.0])
+		nav.append(b.c)
+		if rng.randf() < 0.5:
+			_pad(b.c + Vector3(0, 0.02, 0), ["homing", "fire", "health", "turbo"])
+	for p in parts:
+		var h := rng.randf_range(th[0], th[1])
+		var w: float = p[1] * 2.0
+		var d: float = p[2] * 2.0
+		var col := _palette()
+		_box(Vector3(w, h, d), p[0], _mat("facade", col))
+		_windows(p[0], w, d, h)
+		# ground floor band and a roof rim
+		_deco(MK.box(Vector3(w + 0.3, 3.2, d + 0.3)), _mat("facade", col.darkened(0.45)), p[0] + Vector3(0, 1.6, 0))
+		_deco(MK.box(Vector3(w + 0.6, 0.8, d + 0.6)), _mat("facade", col.lightened(0.2)), p[0] + Vector3(0, h, 0))
+		if rng.randf() < 0.6:
+			_deco(MK.box(Vector3(minf(w, 6.0), 2.4, minf(d, 6.0))), _mat("metal"), p[0] + Vector3(rng.randf_range(-w / 4, w / 4), h + 1.6, rng.randf_range(-d / 4, d / 4)))
+		_record(p[0], p[1], p[2], h, "tower")
+
+func _rooftop(b: Dictionary) -> void:
+	var h: float = b.get("h", 0.0)
+	if h == 0.0:
+		h = rng.randf_range(7.0, 9.5)
+		b.h = h
+		if b.has("pair"):
+			b.pair.h = h
+	var hx: float = b.hx - SIDEWALK
+	var hz: float = b.hz - SIDEWALK
+	var ramp_l := minf(30.0, hz * 2.0 - 16.0)
+	var rw := 11.0
+	# the ramp climbs from the block's -z street side onto the roof
+	var deck_d := hz * 2.0 - ramp_l
+	var deck_c: Vector3 = b.c + Vector3(0, 0, -hz + ramp_l + deck_d / 2.0)
+	b.deck_z = deck_c.z
+	var col := _palette()
+	_box(Vector3(hx * 2.0, h, deck_d), deck_c, _mat("facade", col))
+	_windows(deck_c, hx * 2.0, deck_d, h)
+	# flanks beside the ramp so its sides are walls, not drops
+	var flank_w := hx - rw / 2.0 - 0.5
+	if flank_w > 2.0:
+		for s in [-1, 1]:
+			_box(Vector3(flank_w, h * 0.5, ramp_l), b.c + Vector3(s * (hx - flank_w / 2.0), 0, -hz + ramp_l / 2.0), _mat("facade", col.darkened(0.3)))
+	_ramp(b.c + Vector3(0, 0, -hz + ramp_l / 2.0), rw, ramp_l, h, 0.0)
+	var top := deck_c + Vector3(0, h + 0.05, 0)
+	_pad(top + Vector3(0, 0, -deck_d * 0.2), ["power", "homing", "fire", "napalm", "freeze", "shield"])
+	if deck_d > 26.0:
+		_pad(top + Vector3(0, 0, deck_d * 0.25), ["health", "turbo", "ricochet"])
+	# a kicker on the far edge to jump back down to the street
+	var k := 7.0
+	var kl := 7.0
+	var wedge := MK.hull8([Vector3(-k / 2, 0, -kl / 2), Vector3(k / 2, 0, -kl / 2), Vector3(k / 2, 0, kl / 2), Vector3(-k / 2, 0, kl / 2),
+		Vector3(-k / 2, 0.02, -kl / 2), Vector3(k / 2, 0.02, -kl / 2), Vector3(k / 2, 1.6, kl / 2), Vector3(-k / 2, 1.6, kl / 2)])
+	A._static_mesh(wedge, _mat("deck"), deck_c + Vector3(rng.randf_range(-hx * 0.4, hx * 0.4), h, deck_d / 2.0 - kl / 2.0 - 0.5))
+	# parapet posts at the roof corners
+	for sx in [-1, 1]:
+		for sz in [-1, 1]:
+			_box(Vector3(1.2, 1.0, 1.2), deck_c + Vector3(sx * (hx - 0.6), h, sz * (deck_d / 2.0 - 0.6)), _mat("hazard"))
+	if cfg.get("night", false):
+		_light(top + Vector3(0, 5, 0), Color(1, 0.8, 0.5), 2.5, 20.0)
+	_record(deck_c, hx, deck_d / 2.0, h, "rooftop")
+	nav.append(b.c + Vector3(0, 0, -hz - SIDEWALK - 2.0))
+
+func _skybridges(grid: Array) -> void:
+	for b in grid:
+		if not b.has("pair"):
+			continue
+		var o: Dictionary = b.pair
+		var h: float = b.h
+		var x0: float = b.c.x + b.hx - SIDEWALK
+		var x1: float = o.c.x - o.hx + SIDEWALK
+		var gap := x1 - x0
+		var bc := Vector3((x0 + x1) / 2.0, h - 0.8, b.deck_z)
+		_box(Vector3(gap + 2.0, 0.8, 10.0), bc, _mat("deck"))
+		for sz in [-1, 1]:
+			_box(Vector3(gap + 2.0, 1.0, 0.4), bc + Vector3(0, 0.8, sz * 4.8), _mat("hazard"))
+		if cfg.get("night", false):
+			_light(bc + Vector3(0, -2, 0), Color(1, 0.8, 0.5), 2.0, 16.0)
+
+func _hall(b: Dictionary) -> void:
+	var hx: float = b.hx - SIDEWALK
+	var hz: float = b.hz - SIDEWALK
+	var h := 9.0
+	var t := 1.2
+	var door := 13.0
+	var col := _palette()
+	var m := _mat("facade", col)
+	# long walls along x, end walls with doors facing the x streets
+	for sz in [-1, 1]:
+		_box(Vector3(hx * 2.0, h, t), b.c + Vector3(0, 0, sz * (hz - t / 2.0)), m)
+	var seg := (hz * 2.0 - door) / 2.0
+	for sx in [-1, 1]:
+		for sz in [-1, 1]:
+			_box(Vector3(t, h, seg), b.c + Vector3(sx * (hx - t / 2.0), 0, sz * (door / 2.0 + seg / 2.0)), m)
+		_deco(MK.box(Vector3(0.3, 0.7, door)), _mat("hazard"), b.c + Vector3(sx * (hx + 0.1), h - 0.7, 0))
+	_box(Vector3(hx * 2.0, 0.8, hz * 2.0), b.c + Vector3(0, h, 0), _mat("deck"))
+	_windows(b.c + Vector3(0, 1.0, 0), hx * 2.0, hz * 2.0, h - 1.0)
+	for k in 4:
+		var lx := rng.randf_range(-hx + 5.0, hx - 5.0)
+		var lz := rng.randf_range(-hz + 4.0, -door / 2.0 - 1.0) if k % 2 == 0 else rng.randf_range(door / 2.0 + 1.0, hz - 4.0)
+		_box(Vector3(2.6, 2.6, 2.6), b.c + Vector3(lx, 0, lz), MK.surf(Color(0.45, 0.33, 0.2), {"roughness": 0.8, "panel": 1.3, "grime": 0.5, "tex_scale": 0.5}), rng.randf() * 0.6)
+	_pad(b.c + Vector3(-hx * 0.4, 0.02, 0), ["health", "mines", "ricochet", "homing"])
+	_pad(b.c + Vector3(hx * 0.4, 0.02, 0), ["fire", "napalm", "turbo", "freeze"])
+	for sx in [-0.5, 0.5]:
+		_light(b.c + Vector3(sx * hx, h - 1.5, 0), Color(1.0, 0.88, 0.65), 3.0, 20.0)
+		_deco(MK.box(Vector3(3.0, 0.2, 0.6)), _mat("lamp"), b.c + Vector3(sx * hx, h - 0.5, 0))
+	_record(b.c, hx, hz, h, "hall")
+	nav.append(b.c)
+
+func _park(b: Dictionary) -> void:
+	var hx: float = b.hx
+	var hz: float = b.hz
+	# trees: solid trunks, leafy crowns
+	var n := int(hx * hz / 140.0)
+	for k in n:
+		var p: Vector3 = b.c + Vector3(rng.randf_range(-hx + 4, hx - 4), 0, rng.randf_range(-hz + 4, hz - 4))
+		if p.distance_to(b.c) < 12.0:
+			continue
+		var th := rng.randf_range(3.5, 6.0)
+		var trunk := A._static_mesh(MK.cyl(0.35, 0.5, th, 8), _mat("trunk"), p + Vector3(0, th / 2.0, 0), Vector3.ZERO, false)
+		var cr := rng.randf_range(2.2, 3.6)
+		MK.add(trunk, MK.sphere(cr, 10), _mat("leaf"), Vector3(0, th / 2.0 + cr * 0.6, 0), Vector3.ZERO, Vector3(1, rng.randf_range(0.8, 1.2), 1))
+	# two jump hills facing opposite ways
+	for s in [-1, 1]:
+		var kp: Vector3 = b.c + Vector3(s * hx * 0.45, 0, -s * hz * 0.2)
+		var kl := 10.0
+		var wedge := MK.hull8([Vector3(-4, 0, -kl / 2), Vector3(4, 0, -kl / 2), Vector3(4, 0, kl / 2), Vector3(-4, 0, kl / 2),
+			Vector3(-4, 0.02, -kl / 2), Vector3(4, 0.02, -kl / 2), Vector3(4, 2.2, kl / 2), Vector3(-4, 2.2, kl / 2)])
+		A._static_mesh(wedge, _mat("grass"), kp, Vector3(0, PI / 2.0 if s > 0 else -PI / 2.0, 0))
+	if cfg.get("pond", false):
+		A.zones.append({"t": "ice", "x": b.c.x, "z": b.c.z, "r": minf(hx, hz) * 0.35})
+		_deco(MK.cyl(minf(hx, hz) * 0.35, minf(hx, hz) * 0.35, 0.1, 32), MK.surf(Color(0.75, 0.88, 1.0), {"roughness": 0.08, "metallic": 0.2, "world": true, "tex_scale": 0.1}), b.c + Vector3(0, 0.06, 0))
+	_pad(b.c + Vector3(0, 0.02, 0), ["power", "homing", "health"])
+	_pad(b.c + Vector3(hx * 0.6, 0.02, hz * 0.6), ["turbo", "napalm", "freeze", "shield"])
+	_pad(b.c + Vector3(-hx * 0.6, 0.02, -hz * 0.6), ["fire", "mines", "ricochet", "health"])
+	_record(b.c, hx, hz, 0.0, "park")
+	nav.append(b.c)
+
+func _plaza(b: Dictionary) -> void:
+	var hx: float = b.hx
+	var hz: float = b.hz
+	var col: Color = cfg.get("landmark_color", Color(0.75, 0.7, 0.62))
+	var lm := MK.surf(col, {"roughness": 0.6, "metallic": 0.2, "grime": 0.3, "variation": 0.3, "panel": 2.0})
+	match cfg.get("landmark", "fountain"):
+		"fountain":
+			A._static_mesh(MK.cyl(7.0, 7.4, 1.0, 32), lm, b.c + Vector3(0, 0.5, 0), Vector3.ZERO, true)
+			_deco(MK.cyl(6.4, 6.4, 0.1, 32), _mat("water"), b.c + Vector3(0, 0.9, 0))
+			_box(Vector3(1.6, 6.0, 1.6), b.c, lm)
+			_deco(MK.sphere(1.4, 16), MK.glow(Color(1.0, 0.85, 0.4), 2.0), b.c + Vector3(0, 7.0, 0))
+		"statue":
+			_box(Vector3(6, 3, 6), b.c, lm)
+			_box(Vector3(2.0, 9.0, 2.0), b.c + Vector3(0, 3, 0), MK.metal(Color(0.55, 0.42, 0.25), 0.35))
+			_deco(MK.sphere(1.8, 16), MK.metal(Color(0.6, 0.45, 0.25), 0.3), b.c + Vector3(0, 13.5, 0))
+		"tower":
+			_box(Vector3(5, 46, 5), b.c, lm)
+			_deco(MK.cyl(4.0, 1.0, 6.0, 8), MK.metal(Color(0.7, 0.7, 0.72), 0.3), b.c + Vector3(0, 49, 0))
+			_deco(MK.sphere(0.9, 10), MK.glow(Color(1, 0.2, 0.1), 8.0), b.c + Vector3(0, 52.5, 0))
+		"dish":
+			_box(Vector3(4, 10, 4), b.c, lm)
+			_deco(MK.sphere(7.0, 20), MK.metal(Color(0.85, 0.85, 0.88), 0.3), b.c + Vector3(0, 14, 0), Vector3(0.6, 0, 0))
+		"crane":
+			_box(Vector3(3, 30, 3), b.c, MK.surf(Color(0.85, 0.55, 0.1), {"metallic": 0.6, "roughness": 0.5, "grime": 0.4, "edge_wear": 0.4}))
+			_deco(MK.box(Vector3(40, 2, 2)), MK.surf(Color(0.85, 0.55, 0.1), {"metallic": 0.6, "roughness": 0.5}), b.c + Vector3(10, 30, 0), Vector3.ZERO, true)
+	for k in 4:
+		var a := k * PI / 2.0 + PI / 4.0
+		var r := minf(hx, hz) * 0.6
+		_pad(b.c + Vector3(sin(a) * r, 0.02, cos(a) * r), ["power", "homing", "health", "turbo", "freeze", "shield"])
+	var dkinds: Array = cfg.get("props", ["kiosk"])
+	for k in 4:
+		var a := k * PI / 2.0
+		var r := minf(hx, hz) * 0.82
+		A._prop(dkinds[rng.randi_range(0, dkinds.size() - 1)] if dkinds.has("kiosk") or dkinds.has("tank") else "barrel", b.c + Vector3(sin(a) * r, 0, cos(a) * r))
+	if cfg.get("night", false):
+		_light(b.c + Vector3(0, 10, 0), Color(1, 0.85, 0.5), 5.0, 40.0)
+	_record(b.c, hx, hz, 0.0, "plaza")
+	nav.append(b.c + Vector3(hx * 0.5, 0, hz * 0.5))
+	nav.append(b.c - Vector3(hx * 0.5, 0, hz * 0.5))
+
+func _lot(b: Dictionary) -> void:
+	var hx: float = b.hx
+	var hz: float = b.hz
+	var kinds: Array = cfg.get("props", ["scrap", "barrel", "tank"])
+	# low walls around, open on two sides
+	for s in [-1, 1]:
+		_box(Vector3(hx * 0.7, 1.4, 0.8), b.c + Vector3(-hx * 0.3, 0, s * (hz - 0.4)), _mat("facade", _palette().darkened(0.3)))
+	var n := int(hx * hz / 120.0)
+	for k in n:
+		var p: Vector3 = b.c + Vector3(rng.randf_range(-hx + 5, hx - 5), 0, rng.randf_range(-hz + 5, hz - 5))
+		if p.distance_to(b.c) < 8.0:
+			continue
+		var pr := A._prop(kinds[rng.randi_range(0, kinds.size() - 1)], p)
+		pr.rotation.y = rng.randf() * TAU
+	_pad(b.c + Vector3(0, 0.02, 0), ["turbo", "fire", "napalm", "health", "mines"])
+	_pad(b.c + Vector3(hx * 0.5, 0.02, -hz * 0.5), ["homing", "ricochet", "freeze"])
+	if cfg.get("night", false):
+		_light(b.c + Vector3(0, 8, 0), Color(1, 0.8, 0.5), 3.0, 26.0)
+	_record(b.c, hx, hz, 1.4, "lot")
+	nav.append(b.c)
+
+func _vault(b: Dictionary) -> void:
+	var hx: float = b.hx - SIDEWALK
+	var hz: float = b.hz - SIDEWALK
+	var h := 10.0
+	var t := 1.5
+	var slot := 6.0
+	var m := _mat("facade", _palette().darkened(0.35))
+	# the slot faces the city centre along z
+	var sgn := -signf(b.c.z)
+	_box(Vector3(hx * 2.0, h, t), b.c + Vector3(0, 0, -sgn * (hz - t / 2.0)), m)
+	var seg := (hx * 2.0 - slot) / 2.0
+	for sx in [-1, 1]:
+		_box(Vector3(seg, h, t), b.c + Vector3(sx * (slot / 2.0 + seg / 2.0), 0, sgn * (hz - t / 2.0)), m)
+		_box(Vector3(t, h, hz * 2.0), b.c + Vector3(sx * (hx - t / 2.0), 0, 0), m)
+	_box(Vector3(hx * 2.0, 0.8, hz * 2.0), b.c + Vector3(0, h, 0), _mat("deck"))
+	for k in 3:
+		A._prop("scrap", b.c + Vector3((k - 1) * 4.5, 0, sgn * (hz + 5.0)))
+	A._pad(b.c + Vector3(-6.0, 0.02, -sgn * 4.0), "power")
+	A._pad(b.c + Vector3(6.0, 0.02, -sgn * 4.0), "health")
+	A._pad(b.c + Vector3(0.0, 0.02, 0.0), "power")
+	A._pad(b.c + Vector3(0.0, 0.02, -sgn * 9.0), "shield")
+	_light(b.c + Vector3(0, h - 2.0, 0), Color(1.0, 0.8, 0.2), 4.0, 24.0)
+	_deco(MK.box(Vector3(hx * 2.0 - 4.0, 0.1, hz * 2.0 - 4.0)), MK.glow(Color(1.0, 0.75, 0.2), 1.2), b.c + Vector3(0, 0.1, 0))
+	_record(b.c, hx, hz, h, "vault")
+	secret_rect = Rect2(Vector2(b.c.x - hx, b.c.z - hz), Vector2(hx * 2.0, hz * 2.0))
+
+# ---------------------------------------------------------------- city-wide features
+
+func _boundary() -> void:
+	var edge: String = cfg.get("edge", "wall")
+	var h := 7.0 if edge != "cliff" else 22.0
+	var wm := _mat("facade", _palette().darkened(0.4)) if edge != "cliff" else MK.surf(cfg.get("cliff_color", Color(0.6, 0.42, 0.28)), {"roughness": 0.95, "cracks": 0.8, "variation": 0.7, "grime": 0.4, "world": true, "tex_scale": 0.05, "normal_strength": 1.4})
+	for side in 4:
+		var a := side * PI / 2.0
+		var c := Vector3(0, 0, S + 1.5).rotated(Vector3.UP, a)
+		_box(Vector3(2.0 * S + 6.0, h, 3.0), c, wm, a)
+		if edge != "cliff":
+			_deco(MK.box(Vector3(2.0 * S + 6.0, 0.9, 0.1)), _mat("hazard"), c + Vector3(0, 1.4, 0) + Vector3(0, 0, -1.56).rotated(Vector3.UP, a), Vector3(0, a, 0))
+	# what lies beyond
+	var far := MK.surf(cfg.get("skyline", Color(0.5, 0.52, 0.56)), {"roughness": 0.9, "grime": 0.2, "world": true, "tex_scale": 0.05, "panel": 4.0})
+	for side in 4:
+		var a := side * PI / 2.0
+		if edge == "water" and side == 0:
+			_deco(MK.box(Vector3(2.0 * S + 800.0, 0.1, 400.0)), _mat("water"), Vector3(0, -0.3, S + 205.0).rotated(Vector3.UP, a), Vector3(0, a, 0))
+			continue
+		for k in 14:
+			var t := rng.randf_range(-S - 40.0, S + 40.0)
+			var r := S + rng.randf_range(20.0, 90.0)
+			var hh := rng.randf_range(20.0, 90.0) if edge != "cliff" else rng.randf_range(30.0, 70.0)
+			var p := Vector3(t, hh / 2.0, r).rotated(Vector3.UP, a)
+			var m: Material = far if edge != "cliff" else wm
+			_deco(MK.box(Vector3(rng.randf_range(16, 40), hh, rng.randf_range(16, 40))), m, p, Vector3(0, a + rng.randf_range(-0.2, 0.2), 0))
+
+func _highway() -> void:
+	if hw_i <= 0 or hw_i >= xs.size() - 1:
+		return
+	var x := xs[hw_i]
+	var h := 9.0
+	var w := 14.0
+	var z0 := zs[1]
+	var z1 := zs[zs.size() - 2]
+	var ramp_l := 44.0
+	var deck_l := (z1 - z0) - 2.0 * ramp_l
+	if deck_l < 40.0:
+		return
+	var zc := (z0 + z1) / 2.0
+	_box(Vector3(w, 1.0, deck_l), Vector3(x, h - 1.0, zc), _mat("deck"))
+	for s in [-1, 1]:
+		_box(Vector3(0.6, 1.1, deck_l), Vector3(x + s * (w / 2.0 - 0.3), h, zc), _mat("hazard"))
+		_ramp(Vector3(x, 0, zc + s * (deck_l / 2.0 + ramp_l / 2.0)), w, ramp_l, h, PI if s > 0 else 0.0)
+	# pillars down the street edges
+	var n := int(deck_l / 30.0)
+	for k in n + 1:
+		var z := zc - deck_l / 2.0 + deck_l * k / maxf(n, 1)
+		for s in [-1, 1]:
+			_box(Vector3(1.2, h - 1.0, 1.2), Vector3(x + s * (w / 2.0 - 1.2), 0, z), _mat("deck"))
+	# lane paint and lamps on top
+	for k in int(deck_l / 12.0):
+		_deco(MK.box(Vector3(0.3, 0.05, 5.0)), _mat("paint"), Vector3(x, h + 0.03, zc - deck_l / 2.0 + 6.0 + k * 12.0))
+	_pad(Vector3(x, h + 0.05, zc), ["power"])
+	_pad(Vector3(x, h + 0.05, zc - deck_l * 0.35), ["homing", "turbo"])
+	_pad(Vector3(x, h + 0.05, zc + deck_l * 0.35), ["health", "shield"])
+	if cfg.get("night", false):
+		for k in 3:
+			_light(Vector3(x, h + 6.0, zc + (k - 1) * deck_l * 0.35), Color(1, 0.8, 0.5), 3.0, 26.0)
+
+func _tunnel(grid: Array) -> void:
+	# roof over one street segment running along x, between two tower blocks
+	for tries in 20:
+		var j := rng.randi_range(1, zs.size() - 2)
+		var i := rng.randi_range(0, xs.size() - 2)
+		if i == hw_i or i + 1 == hw_i:
+			continue
+		var x0 := xs[i] + ROAD / 2.0
+		var x1 := xs[i + 1] - ROAD / 2.0
+		var z := zs[j]
+		var h := 7.0
+		var l := x1 - x0
+		_box(Vector3(l, 1.5, ROAD + 2.0 * SIDEWALK), Vector3((x0 + x1) / 2.0, h, z), _mat("facade", _palette().darkened(0.2)))
+		for s in [-1, 1]:
+			_box(Vector3(l, h, 1.0), Vector3((x0 + x1) / 2.0, 0, z + s * (ROAD / 2.0 + SIDEWALK - 0.5)), _mat("facade", _palette().darkened(0.35)))
+		for k in 3:
+			var px := x0 + l * (k + 0.5) / 3.0
+			_light(Vector3(px, h - 1.0, z), Color(1.0, 0.75, 0.4), 3.0, 16.0)
+			_deco(MK.box(Vector3(4.0, 0.2, 0.6)), _mat("lamp"), Vector3(px, h - 0.2, z))
+		_pad(Vector3((x0 + x1) / 2.0, 0.02, z), ["power", "homing", "napalm"])
+		return
+
+func _streets() -> void:
+	var night: bool = cfg.get("night", false)
+	# centre-line dashes along every street, skipping the crossings
+	for x in xs:
+		for j in zs.size() - 1:
+			var a := zs[j] + ROAD / 2.0 + 2.0
+			var b := zs[j + 1] - ROAD / 2.0 - 2.0
+			var n := int((b - a) / 8.0)
+			for k in n:
+				_deco(MK.box(Vector3(0.35, 0.04, 4.0)), _mat("yellow"), Vector3(x, 0.02, a + 4.0 + k * 8.0))
+	for z in zs:
+		for i in xs.size() - 1:
+			var a := xs[i] + ROAD / 2.0 + 2.0
+			var b := xs[i + 1] - ROAD / 2.0 - 2.0
+			var n := int((b - a) / 8.0)
+			for k in n:
+				_deco(MK.box(Vector3(4.0, 0.04, 0.35)), _mat("yellow"), Vector3(a + 4.0 + k * 8.0, 0.02, z))
+	# crosswalk stripes at each crossing
+	for x in xs:
+		for z in zs:
+			for s in [-1, 1]:
+				for k in 5:
+					_deco(MK.box(Vector3(1.0, 0.04, 3.0)), _mat("paint"), Vector3(x - 6.0 + k * 3.0, 0.02, z + s * (ROAD / 2.0 - 1.5)))
+	# street lamps at block corners (on the sidewalk, no collision)
+	var post := MK.metal(Color(0.22, 0.22, 0.24), 0.5)
+	var lit := 0
+	for i in xs.size():
+		for j in zs.size():
+			if (i + j) % 2 == 1:
+				continue
+			var p := Vector3(xs[i] + ROAD / 2.0 + 1.2, 0, zs[j] + ROAD / 2.0 + 1.2)
+			if absf(p.x) > S - 4.0 or absf(p.z) > S - 4.0:
+				continue
+			_deco(MK.cyl(0.18, 0.22, 8.0, 8), post, p + Vector3(0, 4.0, 0), Vector3.ZERO, true)
+			_deco(MK.box(Vector3(1.6, 0.25, 0.6)), _mat("lamp"), p + Vector3(-0.6, 8.0, -0.6))
+			if night and lit < 28:
+				lit += 1
+				_light(p + Vector3(-2, 7.0, -2), Color(1.0, 0.8, 0.55), 2.5, 24.0)
+	# pickups at about half the crossings, props by the kerbs
+	var pool := ["homing", "homing", "fire", "fire", "napalm", "mines", "ricochet", "power", "health", "health", "turbo", "freeze", "shield"]
+	var kinds: Array = cfg.get("props", ["barrel"])
+	for i in xs.size():
+		for j in zs.size():
+			if i == hw_i and (j <= 1 or j >= zs.size() - 2):
+				continue
+			if rng.randf() < 0.5:
+				_pad(Vector3(xs[i], 0.02, zs[j]), pool)
+			if rng.randf() < 0.3 and i > 0 and j > 0:
+				A._prop(kinds[rng.randi_range(0, kinds.size() - 1)] if rng.randf() < 0.5 else "barrel", Vector3(xs[i] - ROAD / 2.0 + 2.0, 0, zs[j] - ROAD / 2.0 - 3.0))
+
+func _nav_and_spawns() -> void:
+	for i in xs.size():
+		for j in zs.size():
+			var p := Vector3(xs[i], 0, zs[j])
+			nav.append(p)
+			if j < zs.size() - 1:
+				nav.append(Vector3(xs[i], 0, (zs[j] + zs[j + 1]) / 2.0))
+			if i < xs.size() - 1:
+				nav.append(Vector3((xs[i] + xs[i + 1]) / 2.0, 0, zs[j]))
+	# spawns: mid-street points, facing along the street, away from the highway ramps
+	for i in xs.size():
+		for j in zs.size() - 1:
+			if i == hw_i:
+				continue
+			var p := Vector3(xs[i], 0, (zs[j] + zs[j + 1]) / 2.0)
+			spawns.append(p)
+			spawn_heads.append(0.0 if p.z < 0.0 else PI)
+	# shuffle in pairs so spawns spread over the whole map
+	var order := range(spawns.size())
+	var tmp_s: Array[Vector3] = []
+	var tmp_h: Array[float] = []
+	order.shuffle()
+	for k in order:
+		tmp_s.append(spawns[k])
+		tmp_h.append(spawn_heads[k])
+	spawns = tmp_s
+	spawn_heads = tmp_h
