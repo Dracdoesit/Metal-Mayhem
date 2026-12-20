@@ -25,11 +25,6 @@ var _time := 0.0
 var follow: Array = []        # {node, y}: effects that stay around the camera (blowing snow, dust)
 
 func build(level_key: String) -> void:
-	MK.static_mode = true
-	_build(level_key)
-	MK.static_mode = false
-
-func _build(level_key: String) -> void:
 	L = Data.level(level_key)
 	S = L.S
 	S_in = L.get("S_in", S)

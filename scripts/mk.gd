@@ -5,16 +5,35 @@ static var _shader: Shader
 static var _noise: Texture2D
 static var _normal: Texture2D
 static var _mat_cache := {}
-## While true (arena scenery), materials use a copy of the shader without per-instance
-## uniforms: thousands of static meshes then take no space in the instance buffer.
-static var static_mode := false
-static var _shader_static: Shader
-static var _photo_static: Shader
 
-static func _strip_instance(sh: Shader) -> Shader:
-	var s := Shader.new()
-	s.code = sh.code.replace("instance uniform", "uniform")
-	return s
+# Keep scenery shared. Only moving cars and wrecks need writable damage uniforms.
+# Imported bodies and wheel meshes use surfaces, procedural parts use overrides.
+static func _damage_copy(source: Material, copies: Dictionary) -> ShaderMaterial:
+	if not source is ShaderMaterial or source.shader == null:
+		return null
+	if source.shader != _shader and source.shader != _photo_shader:
+		return null
+	if not copies.has(source):
+		copies[source] = source.duplicate()
+	return copies[source]
+
+static func damage_material(mi: MeshInstance3D, copies: Dictionary) -> void:
+	if mi.material_override:
+		var mat := _damage_copy(mi.material_override, copies)
+		if mat:
+			mi.material_override = mat
+	elif mi.mesh:
+		for i in mi.mesh.get_surface_count():
+			var mat := _damage_copy(mi.get_active_material(i), copies)
+			if mat:
+				mi.set_surface_override_material(i, mat)
+
+static func scorch(mi: MeshInstance3D, amount: float) -> void:
+	var copies := {}
+	damage_material(mi, copies)
+	for mat in copies.values():
+		if mat.shader == _shader:
+			mat.set_shader_parameter("char_amount", amount)
 
 static func noise_tex() -> Texture2D:
 	if _noise == null:
@@ -31,15 +50,11 @@ static func normal_tex() -> Texture2D:
 static func surf(color: Color, opts := {}) -> ShaderMaterial:
 	if _shader == null:
 		_shader = load("res://shaders/surface.gdshader")
-	var key := str(color) + str(opts) + ("s" if static_mode else "")
+	var key := str(color) + str(opts)
 	if _mat_cache.has(key):
 		return _mat_cache[key]
 	var m := ShaderMaterial.new()
 	m.shader = _shader
-	if static_mode:
-		if _shader_static == null:
-			_shader_static = _strip_instance(_shader)
-		m.shader = _shader_static
 	m.set_shader_parameter("noise_tex", noise_tex())
 	m.set_shader_parameter("normal_tex", normal_tex())
 	m.set_shader_parameter("albedo", color)
@@ -72,16 +87,12 @@ static var _photo_shader: Shader
 static func photo(name: String, tint := Color.WHITE, scale := 0.25, opts := {}) -> ShaderMaterial:
 	if _photo_shader == null:
 		_photo_shader = load("res://shaders/photo.gdshader")
-	var key := "photo" + name + str(tint) + str(scale) + str(opts) + ("s" if static_mode else "")
+	var key := "photo" + name + str(tint) + str(scale) + str(opts)
 	if _mat_cache.has(key):
 		return _mat_cache[key]
 	var base := "res://assets/textures/" + name
 	var m := ShaderMaterial.new()
 	m.shader = _photo_shader
-	if static_mode:
-		if _photo_static == null:
-			_photo_static = _strip_instance(_photo_shader)
-		m.shader = _photo_static
 	m.set_shader_parameter("albedo_tex", load(base + "_diff.jpg"))
 	m.set_shader_parameter("normal_tex", load(base + "_nor.jpg"))
 	m.set_shader_parameter("arm_tex", load(base + "_arm.jpg"))

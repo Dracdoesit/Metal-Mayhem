@@ -25,11 +25,11 @@ uniform bool world_space = false;
 uniform sampler2D noise_tex : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 // runtime damage / flash
-instance uniform float hit_flash = 0.0;
-instance uniform float char_amount = 0.0;
-instance uniform float cloak = 0.0;
-instance uniform float frozen = 0.0;
-instance uniform float dent = 0.0;     // battle damage: dents the panels and scuffs the paint
+uniform float hit_flash = 0.0;
+uniform float char_amount = 0.0;
+uniform float cloak = 0.0;
+uniform float frozen = 0.0;
+uniform float dent = 0.0;     // battle damage: dents the panels and scuffs the paint
 
 varying vec3 tp_pos;
 varying vec3 tp_nrm;

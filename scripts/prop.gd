@@ -11,13 +11,6 @@ var visual: Node3D
 var shapes: Array[CollisionShape3D] = []
 
 func setup(k: String, theme: Dictionary) -> void:
-	# props char when wrecked, so they need the per-instance shader
-	var was_static := MK.static_mode
-	MK.static_mode = false
-	_setup(k, theme)
-	MK.static_mode = was_static
-
-func _setup(k: String, theme: Dictionary) -> void:
 	kind = k
 	collision_layer = 4
 	collision_mask = 0
@@ -195,6 +188,6 @@ func destroy(source) -> void:
 	var tw := create_tween()
 	tw.tween_property(visual, "scale", Vector3(1.15, 0.18, 1.15), 0.35).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
 	for mi in visual.find_children("*", "MeshInstance3D", true, false):
-		(mi as MeshInstance3D).set_instance_shader_parameter("char_amount", 0.85)
+		MK.scorch(mi, 0.85)
 	if kind == "kiosk" or kind == "barrel":
 		tw.tween_callback(visual.hide)
