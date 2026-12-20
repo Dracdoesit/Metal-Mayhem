@@ -83,9 +83,9 @@ func _dynamic_resolution(dt: float) -> void:
 		return
 	_dyn_t = 0.25
 	var sc := vp.scaling_3d_scale
-	if _dyn_avg > 14.0:
+	if _dyn_avg > 15.0:
 		sc = maxf(0.6, sc - 0.06)
-	elif _dyn_avg < 10.5:
+	elif _dyn_avg < 12.5:
 		sc = minf(_dyn_max, sc + 0.03)
 	if not is_equal_approx(sc, vp.scaling_3d_scale):
 		vp.scaling_3d_scale = sc
@@ -109,6 +109,12 @@ func _auto_shots() -> void:
 			tc.fov = 50.0
 			tc.global_transform = Transform3D.IDENTITY.translated(Vector3(0, 230, 330)).looking_at(Vector3(0, 0, 40))
 		tc.current = true
+	if args.has("freezetest"):
+		# test hook: freeze every car shortly after the fight starts
+		get_tree().create_timer(5.5, true, false, true).timeout.connect(func():
+			if match_node:
+				for c in match_node.cars:
+					c.freeze(6.0))
 	var spec: PackedStringArray = str(args.shot).split(",")
 	var t0 := 0.0
 	for s in spec:

@@ -59,6 +59,9 @@ void fragment() {
 	vec3 p = tp_pos * tex_scale;
 	vec4 n1 = tri(noise_tex, p, w);
 	vec4 n2 = mono(noise_tex, p * 3.7, w);
+	// fade fine grain with distance so big floors read as surfaces, not static
+	float dist_fade = 1.0 - smoothstep(12.0, 70.0, length(VERTEX));
+	n2 = mix(vec4(0.5), n2, 0.35 + 0.65 * dist_fade);
 	float gm = smoothstep(0.42, 0.78, n1.r * 0.55 + n2.g * 0.45 + (grime - 0.5) * 0.6);
 	// panel seams
 	float pl = 0.0;
@@ -90,7 +93,7 @@ void fragment() {
 	r = mix(r, 0.15, frozen);
 	ROUGHNESS = clamp(r, 0.04, 1.0);
 	NORMAL_MAP = mono(normal_tex, p * 1.7, w).rgb;
-	NORMAL_MAP_DEPTH = normal_strength * (1.0 + ck * 2.0);
+	NORMAL_MAP_DEPTH = normal_strength * (1.0 + ck * 2.0) * (0.3 + 0.7 * dist_fade);
 	EMISSION = emission_color * emission_energy + vec3(1.0, 0.85, 0.7) * hit_flash * 0.5;
 	if (cloak > 0.0) {
 		float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);

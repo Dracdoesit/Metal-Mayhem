@@ -71,6 +71,12 @@ var boost_fx: Array[GPUParticles3D] = []
 var dust_fx: GPUParticles3D
 var shield_mesh: MeshInstance3D
 var ice_mesh: MeshInstance3D
+var ice_node: Node3D           # shell plus crystal shards, shown while frozen
+var ice_label: Label3D         # seconds left, floating over a frozen car
+var ice_ring: MeshInstance3D
+var frozen_max := 1.0
+var _was_frozen := false
+var _wiggle_sign := 0.0
 var engine_snd: AudioStreamPlayer3D
 var skid_snd: AudioStreamPlayer3D
 var head_lights: Array[SpotLight3D] = []
@@ -205,9 +211,48 @@ func setup(k: String, player: bool, hp_mul := 1.0) -> void:
 	im.emission_enabled = true
 	im.emission = Color(0.2, 0.5, 0.8)
 	im.emission_energy_multiplier = 0.6
+	im.rim_enabled = true
+	im.rim = 1.0
+	im.rim_tint = 0.2
+	im.normal_enabled = true
+	im.normal_texture = MK.normal_tex()
+	im.normal_scale = 0.8
+	im.uv1_triplanar = true
+	im.uv1_scale = Vector3(0.6, 0.6, 0.6)
 	ice_mesh.material_override = im
-	ice_mesh.visible = false
-	add_child(ice_mesh)
+	ice_node = Node3D.new()
+	ice_node.visible = false
+	add_child(ice_node)
+	ice_node.add_child(ice_mesh)
+	ice_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# jagged crystals growing out of the shell
+	var cm := im.duplicate() as StandardMaterial3D
+	cm.albedo_color = Color(0.8, 0.95, 1.0, 0.7)
+	cm.emission_energy_multiplier = 1.4
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(k)
+	for i in 14:
+		var side := -1.0 if i % 2 == 0 else 1.0
+		var px := rng.randf_range(0.3, 0.55) * sz.x * side
+		var pz := rng.randf_range(-0.45, 0.45) * sz.z
+		var py := aabb.position.y + rng.randf_range(0.4, 1.0) * sz.y
+		var h := rng.randf_range(0.7, 1.7)
+		var cr := MK.add(ice_node, MK.cyl(0.0, rng.randf_range(0.18, 0.38), h, 5), cm, Vector3(px, py, pz), Vector3(rng.randf_range(-0.5, 0.5), rng.randf_range(0, TAU), -side * rng.randf_range(0.4, 1.1)), Vector3.ONE, false)
+		cr.position += Vector3(side * h * 0.3, 0, 0)
+	for i in 5:
+		var h := rng.randf_range(0.8, 1.5)
+		MK.add(ice_node, MK.cyl(0.0, rng.randf_range(0.2, 0.35), h, 5), cm, Vector3(rng.randf_range(-0.3, 0.3) * sz.x, aabb.end.y + h * 0.3, rng.randf_range(-0.4, 0.4) * sz.z), Vector3(rng.randf_range(-0.4, 0.4), rng.randf_range(0, TAU), rng.randf_range(-0.4, 0.4)), Vector3.ONE, false)
+	ice_ring = MK.add(ice_node, MK.torus(0.92, 1.0), MK.glow(Color(0.5, 0.85, 1.0), 4.0), Vector3(0, aabb.position.y + 0.15, 0), Vector3.ZERO, Vector3(sz.z * 0.75, 1, sz.z * 0.75), false)
+	ice_label = Label3D.new()
+	ice_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	ice_label.no_depth_test = true
+	ice_label.font_size = 72
+	ice_label.outline_size = 18
+	ice_label.pixel_size = 0.012
+	ice_label.modulate = Color(0.7, 0.95, 1.0)
+	ice_label.outline_modulate = Color(0.02, 0.1, 0.2)
+	ice_label.position = Vector3(0, aabb.end.y + 2.4, 0)
+	ice_node.add_child(ice_label)
 	if def.style == "inferno" or def.style == "tanker" or def.style == "warden":
 		flame_fx = FX.flamethrower()
 		flame_fx.emitting = false
@@ -488,7 +533,7 @@ func _process(dt: float) -> void:
 	shield_mesh.visible = shield > 0.0
 	if shield > 0.0:
 		shield_mesh.rotation.y += dt * 2.0
-	ice_mesh.visible = frozen > 0.0
+	_update_ice()
 	if flame_fx:
 		flame_fx.emitting = flame_t > 0.0 and not dead and frozen <= 0.0
 	# audio
@@ -534,6 +579,49 @@ func take_damage(amount: float, source, kind := "", flash := true) -> void:
 	if hp <= 0.0:
 		hp = 0.0
 		_die(source)
+
+## Freeze solid for t seconds: an ice shell grows over the car, a timer floats above
+## it, and it shatters when time runs out. The player can wiggle the steering to
+## break out sooner.
+func freeze(t: float) -> void:
+	if dead or shield > 0.0:
+		return
+	if frozen <= 0.0:
+		frozen_max = t
+		ice_node.scale = Vector3.ONE * 0.4
+		create_tween().tween_property(ice_node, "scale", Vector3.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		var M = MatchScene.current
+		if M:
+			M.fx.frost_burst(center())
+			if is_player:
+				M.hud.big("FROZEN!  WIGGLE LEFT / RIGHT TO BREAK FREE", 1.4)
+	else:
+		frozen_max = maxf(frozen_max, frozen + t * 0.5)
+	frozen = maxf(frozen, t) if frozen <= 0.0 else minf(frozen + t * 0.5, frozen_max)
+	# slide on: a frozen car keeps sliding but loses grip
+	linear_velocity *= 0.7
+
+func _update_ice() -> void:
+	var on := frozen > 0.0 and not dead
+	if on != _was_frozen:
+		_was_frozen = on
+		ice_node.visible = on
+		if not on and not dead:
+			var M = MatchScene.current
+			if M:
+				M.fx.ice_shatter(center())
+				Sfx.play("clink", global_position, 4.0, 0.6)
+	if on:
+		ice_label.text = "%.1f" % frozen
+		var f := clampf(frozen / maxf(frozen_max, 0.01), 0.0, 1.0)
+		ice_ring.scale = Vector3(f, 1.0, f) * maxf(body_len * 0.75, 2.0)
+		ice_label.modulate = Color(0.7, 0.95, 1.0).lerp(Color(1, 1, 1), 1.0 - f)
+		if is_player:
+			var sgn := signf(inp.steer)
+			if sgn != 0.0 and sgn != _wiggle_sign:
+				_wiggle_sign = sgn
+				frozen = maxf(0.0, frozen - 0.14)
+				ice_node.rotation.y = randf_range(-0.04, 0.04)
 
 func heal(amount: float) -> void:
 	hp = minf(max_hp, hp + amount)

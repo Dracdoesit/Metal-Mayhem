@@ -671,7 +671,7 @@ func projectile_hit(p: Projectile, pos: Vector3, direct: Car, collider) -> void:
 			return
 		"ice":
 			if direct:
-				direct.frozen = 1.2 if direct.is_boss else P.freeze
+				direct.freeze(1.2 if direct.is_boss else P.freeze)
 				direct.take_damage(P.dmg, src, "ice")
 			fx.sparks(pos, 30, Color(0.6, 0.9, 1.0))
 			fx.flash(pos, Color(0.5, 0.8, 1.0), 6.0, 14.0)
@@ -849,7 +849,7 @@ func _cryo_pulse(c: Car) -> void:
 		var d := o.global_position - c.global_position
 		if d.length() > 38.0 or f.angle_to(Vector3(d.x, 0, d.z)) > 0.6:
 			continue
-		o.frozen = 1.2 if o.is_boss else 3.0
+		o.freeze(1.2 if o.is_boss else 3.0)
 		o.take_damage(12.0, c, "ice")
 	c.heal(25.0)
 	Sfx.play("freeze", c.global_position, 3.0)

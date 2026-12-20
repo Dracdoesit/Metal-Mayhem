@@ -204,7 +204,7 @@ func _environment() -> void:
 	env.ambient_light_sky_contribution = 0.45
 	env.ambient_light_energy = 1.5
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_mode = Environment.TONE_MAPPER_AGX
 	env.tonemap_exposure = theme.exposure * 1.25
 	env.tonemap_white = 6.0
 	env.glow_enabled = true
@@ -238,7 +238,7 @@ func _environment() -> void:
 	sun.rotation_degrees = r
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	sun.directional_shadow_max_distance = 120.0
+	sun.directional_shadow_max_distance = 150.0
 	sun.shadow_blur = 1.5
 	sun.shadow_bias = 0.04
 	sun.light_volumetric_fog_energy = 0.6
@@ -250,7 +250,7 @@ func _environment() -> void:
 
 func _apply_quality() -> void:
 	var q: String = Game.settings.gfx
-	env.ssao_enabled = q == "high"
+	env.ssao_enabled = q != "low"
 	env.ssao_radius = 1.5
 	env.ssao_intensity = 2.2
 	env.ssao_power = 1.6

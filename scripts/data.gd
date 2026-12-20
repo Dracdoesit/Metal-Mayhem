@@ -95,7 +95,7 @@ const PROJ := {
 	"power": {"spd": 36.0, "max": 54.0, "turn": 0.8, "dmg": 60.0, "splash": 20.0, "life": 5.0, "home": true, "size": 1.8, "col": Color("ffd000")},
 	"hell": {"spd": 84.0, "max": 98.0, "turn": 0.5, "dmg": 30.0, "splash": 7.0, "life": 2.5, "home": true, "burn": 4.0, "size": 1.0, "col": Color("ff4010")},
 	"drone": {"spd": 42.0, "max": 58.0, "turn": 4.5, "dmg": 10.0, "splash": 3.0, "life": 4.5, "home": true, "size": 0.55, "col": Color("b06cff")},
-	"ice": {"spd": 70.0, "max": 70.0, "turn": 0.6, "dmg": 6.0, "splash": 0.0, "life": 2.2, "home": true, "freeze": 2.6, "size": 0.8, "col": Color("80e0ff")},
+	"ice": {"spd": 68.0, "max": 78.0, "turn": 2.6, "dmg": 8.0, "splash": 0.0, "life": 3.0, "home": true, "freeze": 3.5, "size": 0.8, "col": Color("80e0ff")},
 	"bossmis": {"spd": 42.0, "max": 62.0, "turn": 2.2, "dmg": 12.0, "splash": 7.0, "life": 5.0, "home": true, "size": 1.1, "col": Color("ffb030")},
 	"shell": {"spd": 95.0, "max": 95.0, "turn": 0.0, "dmg": 24.0, "splash": 9.0, "life": 2.0, "home": false, "size": 1.3, "col": Color("ff7a30")},
 }

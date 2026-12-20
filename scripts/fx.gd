@@ -385,6 +385,25 @@ func bolt(a: Vector3, b: Vector3, color := Color(0.6, 0.9, 1.0)) -> void:
 	flash((a + b) / 2.0, color, 6.0, 20.0, 0.25)
 	get_tree().create_timer(0.22, false).timeout.connect(holder.queue_free)
 
+## Freeze hit: icy sparks, a cold flash and a frost ring.
+func frost_burst(pos: Vector3) -> void:
+	sparks(pos, 40, Color(0.7, 0.95, 1.0))
+	var sm := particles("dust", 10, 1.2, "add", tex_puff(), 1.6, true, 0.8)
+	_oneshot(sm, pos, 1.2)
+	flash(pos + Vector3(0, 1, 0), Color(0.5, 0.8, 1.0), 7.0, 16.0, 0.5)
+	shockwave(pos - Vector3(0, 0.6, 0), 7.0, Color(0.6, 0.9, 1.0))
+
+## Thaw: the ice shell bursts into shards.
+func ice_shatter(pos: Vector3) -> void:
+	var db := particles("debris", 26, 1.4, "mix", tex_soft(), 0.4, true)
+	var bm := PrismMesh.new()
+	bm.size = Vector3(0.35, 0.5, 0.2)
+	bm.material = MK.glow(Color(0.65, 0.9, 1.0), 1.6)
+	db.draw_pass_1 = bm
+	_oneshot(db, pos, 1.4)
+	sparks(pos, 30, Color(0.85, 0.97, 1.0))
+	flash(pos, Color(0.6, 0.9, 1.0), 4.0, 10.0, 0.3)
+
 ## Persistent emitters attached to cars/projectiles.
 static func trail(color := Color(1, 0.6, 0.2), size := 1.0) -> GPUParticles3D:
 	var p := particles("smoke_trail", 24, 1.4, "mix", tex_puff(), 0.9 * size)
