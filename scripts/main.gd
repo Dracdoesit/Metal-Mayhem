@@ -79,7 +79,7 @@ func _sim_log() -> void:
 			if not c.dead:
 				spd += c.speed()
 		if args.has("drive"):
-			print("DRIVE t=%d kmh=%.0f fwd=%.1f up=%.2f contacts=%d ef=%.0f pos=%s" % [t, m.player.speed() * 3.6, m.player.fwd_speed(), m.player.global_basis.y.y, m.player.wheel_nodes.filter(func(w): return w.is_in_contact()).size(), m.player.engine_force, m.player.global_position])
+			print("DRIVE t=%d radius=%.1f kmh=%.0f fwd=%.1f up=%.2f contacts=%d ef=%.0f pos=%s" % [t, m.player.fwd_speed() / maxf(absf(m.player.angular_velocity.y), 0.01), m.player.speed() * 3.6, m.player.fwd_speed(), m.player.global_basis.y.y, m.player.wheel_nodes.filter(func(w): return w.is_in_contact()).size(), m.player.engine_force, m.player.global_position])
 		if m.boss and OS.has_environment("MM_DEBUG"):
 			print("BOSSDBG ts=", Engine.time_scale, " bpos=", m.boss.global_position.snappedf(0.1), " bup=", snappedf(m.boss.global_basis.y.y, 0.01), " bspd=", snappedf(m.boss.fwd_speed(), 0.1), " thr=", m.boss.inp.throttle, " st=", snappedf(m.boss.inp.steer, 0.1), " ppos=", m.player.global_position.snappedf(0.1), " pai=", m.player.ai.state if m.player.ai else "")
 		print("SIM boss=%s " % (str(int(m.boss.hp)) if m.boss else "-"), "t=%d alive=%d player_hp=%d kills=%d avg_dist=%.0f avg_speed_kmh=%.0f state=%s" % [t, m.enemies_left(), m.player.hp, m.player.kills, d / maxf(1, n), spd / maxf(1, m.cars.size()) * 3.6, m.state])

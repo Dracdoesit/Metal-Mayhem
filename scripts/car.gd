@@ -1,7 +1,8 @@
 class_name Car
-extends VehicleBody3D
-## A combat vehicle built on Godot's VehicleBody3D, with arcade assists layered on top:
-## lateral grip, handbrake drifting, turbo, air control, self-righting, ramming damage.
+extends RigidBody3D
+## A combat vehicle on raycast wheels (scripts/ray_wheel.gd): spring-damper suspension and a
+## per-tire grip budget, with arcade assists layered on top: yaw response, handbrake drifting,
+## turbo, air control, self-righting, ramming damage.
 
 signal died(car: Car, killer)
 
@@ -45,6 +46,8 @@ var drift_t := 0.0
 var _ram_cd := {}
 const SPEED_MUL := 1.3
 const ACCEL_MUL := 1.6
+const GRIP_MUL := 0.5     # car grip stat to tire friction coefficient
+const LAT_ASSIST := 1.2
 var drifting := false
 var grounded := true
 var ai = null
@@ -52,9 +55,13 @@ var boss_state := {}
 
 var build: Dictionary
 var body_node: Node3D
-var wheel_nodes: Array[VehicleWheel3D] = []
-var front_wheels: Array[VehicleWheel3D] = []
-var rear_wheels: Array[VehicleWheel3D] = []
+var wheel_nodes: Array[RayWheel] = []
+var front_wheels: Array[RayWheel] = []
+var rear_wheels: Array[RayWheel] = []
+# driver inputs as the wheels see them (kept under the old VehicleBody3D names)
+var engine_force := 0.0
+var steering := 0.0
+var brake := 0.0
 var meshes: Array[GeometryInstance3D] = []
 var smoke_fx: GPUParticles3D
 var fire_fx: GPUParticles3D
@@ -115,36 +122,39 @@ func setup(k: String, player: bool, hp_mul := 1.0) -> void:
 	cs.shape = bs
 	cs.position = Vector3(aabb.get_center().x, bottom + bs.size.y / 2.0, aabb.get_center().z)
 	add_child(cs)
-	center_of_mass = Vector3(0, bottom - 0.45, 0)
+	center_of_mass = Vector3(0, bottom - 0.45 if def.style != "monster" else -0.1, 0)
 	# wheels
 	var n_drive := 0
+	var n_w: int = build.wheels.size()
+	var travel := 0.5 if def.style != "monster" else 0.75
+	# spring rate so the car sits a third into its travel; damping a little under critical
+	var spring_k := mass * 24.0 / n_w / (travel * 0.36)
+	var damp_c := 2.0 * 0.5 * sqrt(spring_k * mass / n_w)
 	for w in build.wheels:
-		var vw := VehicleWheel3D.new()
-		var rest := 0.5 if def.style != "monster" else 0.75
-		vw.position = w.pos + Vector3(0, rest * 0.75, 0)
-		vw.wheel_radius = w.r
-		vw.wheel_rest_length = rest
-		vw.suspension_travel = rest * 0.9
-		vw.suspension_stiffness = 55.0 if not is_boss else 70.0
-		vw.damping_compression = 2.8
-		vw.damping_relaxation = 3.4
-		vw.suspension_max_force = mass * 24.0 * 4.0 / build.wheels.size()
-		vw.wheel_friction_slip = _base_grip
-		vw.wheel_roll_influence = 0.05
-		vw.use_as_steering = w.front
-		vw.use_as_traction = true
+		var rw := RayWheel.new()
+		rw.setup(self, w.pos + Vector3(0, travel * 0.75, 0), w.r, travel, w.front)
+		rw.stiffness = spring_k
+		rw.damping = damp_c
+		rw.antiroll = spring_k * travel * 0.6
+		rw.mass_share = mass / n_w
 		n_drive += 1
 		if w.style != "hidden":
 			var wm := CarModels.wheel_mesh(w.r, w.w, w.style)
 			if w.pos.x < 0:
 				wm.rotation.y = PI
-			vw.add_child(wm)
-		add_child(vw)
-		wheel_nodes.append(vw)
+			rw.add_child(wm)
+			rw.visual = wm
+		add_child(rw)
+		wheel_nodes.append(rw)
 		if w.front:
-			front_wheels.append(vw)
+			front_wheels.append(rw)
 		else:
-			rear_wheels.append(vw)
+			rear_wheels.append(rw)
+	# pair each wheel with its opposite on the same axle for anti-roll
+	for a in wheel_nodes:
+		for b in wheel_nodes:
+			if a != b and absf(a.position.z - b.position.z) < 0.05 and signf(a.position.x) != signf(b.position.x):
+				a.mirror = b
 	_engine_n = maxi(1, n_drive)
 	for mi in _all_meshes(self):
 		meshes.append(mi)
@@ -279,7 +289,10 @@ func _physics_process(dt: float) -> void:
 	if dead:
 		engine_force = 0.0
 		steering = 0.0
-		brake = 2.0
+		for w in wheel_nodes:
+			w.drive_force = 0.0
+			w.brake_force = mass / wheel_nodes.size() * 4.0
+			w.step(dt)
 		prev_vel = linear_velocity
 		return
 	_tick_status(dt)
@@ -357,18 +370,20 @@ func _physics_process(dt: float) -> void:
 	if not hand:
 		drift_t = 0.0
 	drifting = false
-	for w in front_wheels:
-		w.wheel_friction_slip = _base_grip * grip_mul * 1.1
-		w.brake = 0.0
-	for w in rear_wheels:
-		if hand and grounded:
-			w.wheel_friction_slip = _base_grip * 0.32 * grip_mul
-			w.brake = mass * 0.0012
+	# tires: grip budget, drive and steering, then let each wheel push on the body
+	var mu := _base_grip * GRIP_MUL * grip_mul
+	for w in wheel_nodes:
+		w.drive_force = engine_force
+		w.brake_force = 0.0
+		if w.front:
+			w.mu = mu * 1.1
+			w.rotation.y = steering
+		elif hand and grounded:
+			w.mu = mu * 0.32
+			w.brake_force = mass / wheel_nodes.size() * 6.0
 		else:
-			w.wheel_friction_slip = _base_grip * grip_mul
-			w.brake = 0.0
-	if front_wheels.is_empty():
-		pass
+			w.mu = mu
+		w.step(dt)
 	var lat := vel.dot(right)
 	if grounded:
 		if hand:
@@ -380,8 +395,8 @@ func _physics_process(dt: float) -> void:
 			apply_torque(up * steer_in * mass * 7.5 * clampf(absf(sf) / 12.0, 0.0, 1.0))
 			apply_central_force(-right * lat * mass * 0.6)
 		else:
-			# arcade lateral grip
-			var g := (4.8 if not ice else 0.7)
+			# light arcade grip on top of the tires, so slides settle instead of spinning out
+			var g := (LAT_ASSIST if not ice else 0.3)
 			apply_central_force(-right * lat * mass * g)
 			drifting = absf(lat) > 7.0
 			# yaw assist: the car answers the wheel immediately, arcade style
