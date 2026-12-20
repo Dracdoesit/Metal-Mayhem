@@ -116,7 +116,7 @@ func setup(lvl: String, player_key: String, foe_keys: Array, boss_key := "") -> 
 	if Game.mode == "mission":
 		_mission_setup(player_key, D)
 	# district arenas: extra waves roll in from the streets as the field thins out
-	elif arena.district and boss_key == "":
+	elif arena.district and boss_key == "" and Game.mode != "online":
 		var waves := 2 if foe_keys.size() <= 5 else 3
 		for i in waves:
 			reinforce.append(3)
@@ -192,7 +192,7 @@ func _prewarm() -> void:
 		if f.ends_with(".glb") or f.ends_with(".glb.remap"):
 			_model_cache.append(load(CarModels.MODEL_DIR + f.trim_suffix(".remap")))
 
-func _spawn(k: String, is_player: bool, pos: Vector3, hp_mul: float, head = null) -> Car:
+func _spawn(k: String, is_player: bool, pos: Vector3, hp_mul: float, head = null, net_id := 0) -> Car:
 	var c := Car.new()
 	c.setup(k, is_player, hp_mul * (Game.armor_mul() if is_player else 1.0))
 	if is_player:
@@ -201,7 +201,10 @@ func _spawn(k: String, is_player: bool, pos: Vector3, hp_mul: float, head = null
 	add_child(c)
 	c.global_transform = Transform3D(Basis(Vector3.UP, h), pos + Vector3(0, 1.6 if not c.is_boss else 2.5, 0))
 	cars.append(c)
-	if not is_player:
+	if net_id > 0:
+		c.make_puppet(net_id, str(Net.players.get(net_id, {}).get("name", "PLAYER")))
+		Net.cars[net_id] = c
+	elif not is_player:
 		var a := AIDriver.new(c)
 		c.ai = a
 		ais.append(a)
@@ -291,6 +294,8 @@ func _physics_process(dt: float) -> void:
 	combo_t -= dt
 	if combo_t <= 0.0:
 		combo_buf = ""
+	if Net.online and player:
+		Net.tick(player)
 	if state == "play":
 		_reinforcements(dt)
 		_check_end()
@@ -342,10 +347,11 @@ func _unhandled_input(e: InputEvent) -> void:
 		Sfx.toggle_mute()
 
 func _toggle_pause() -> void:
-	if get_tree().paused:
+	if get_tree().paused or (Net.online and hud.is_paused()):
 		_resume()
 	else:
-		get_tree().paused = true
+		# online the game keeps running behind the menu: the others are still playing
+		get_tree().paused = not Net.online
 		hud.show_pause(true)
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
@@ -368,6 +374,8 @@ func _combo_key(k: String) -> void:
 			if player.energy >= cb.cost and player.frozen <= 0.0:
 				player.energy -= cb.cost
 				combo(player, cb.id, false)
+				if Net.online:
+					Net.send_combo(cb.id)
 				hud.toast(cb.name)
 			else:
 				hud.toast("NOT ENOUGH ENERGY")
@@ -676,6 +684,8 @@ func use_selected(c: Car) -> void:
 	var w := c.sel
 	if w == "mg":
 		return
+	if Net.online and c == player and (w == "special" and c.sig.n >= 1 or c.weapons.get(w, 0) > 0):
+		Net.send_use(w)
 	if w == "special":
 		if c.sig.n >= 1:
 			if c.is_player:
@@ -880,7 +890,7 @@ func projectile_hit(p: Projectile, pos: Vector3, direct: Car, collider) -> void:
 			return
 		"ice":
 			if direct:
-				direct.freeze(1.2 if direct.is_boss else P.freeze)
+				_freeze_hit(direct, 1.2 if direct.is_boss else P.freeze, src)
 				direct.take_damage(P.dmg, src, "ice")
 			fx.sparks(pos, 30, Color(0.6, 0.9, 1.0))
 			fx.flash(pos, Color(0.5, 0.8, 1.0), 6.0, 14.0)
@@ -1125,10 +1135,18 @@ func _cryo_pulse(c: Car) -> void:
 		var d := o.global_position - c.global_position
 		if d.length() > 38.0 or f.angle_to(Vector3(d.x, 0, d.z)) > 0.6:
 			continue
-		o.freeze(1.0 if o.is_boss else 1.8)
+		_freeze_hit(o, 1.0 if o.is_boss else 1.8, c)
 		o.take_damage(12.0, c, "ice")
 	c.heal(25.0)
 	Sfx.play("freeze", c.global_position, 3.0)
+
+## Online, freezes are decided by the shooter's machine like damage is.
+func _freeze_hit(o: Car, t: float, src) -> void:
+	if Net.online:
+		if o.puppet and src == player:
+			Net.send_freeze(o, t)
+		return
+	o.freeze(t)
 
 func combo(c: Car, id: String, ai_cost := true) -> void:
 	if ai_cost and c.ai:
@@ -1222,12 +1240,16 @@ func _update_pickups() -> void:
 				continue
 			if absf(c.global_position.y - p.pos.y) > 4.0:
 				continue
+			if c.puppet:
+				continue
 			if _give(c, p.type):
 				p.t = 14.0 if p.type == "health" else 8.0
 				p.item.visible = false
 				p.light.visible = false
+				if Net.online:
+					Net.send_pad(arena.pads.find(p))
 		for d in drops:
-			if d.taken:
+			if d.taken or c.puppet:
 				continue
 			if c.global_position.distance_to(d.pos) < 3.0 and _give(c, d.type):
 				d.taken = true
@@ -1598,6 +1620,9 @@ func _mission_check() -> bool:
 	return false
 
 func _check_end() -> void:
+	if Game.mode == "online":
+		_online_check()
+		return
 	if player.dead and lives > 0:
 		if _respawn_t < 0.0:
 			_respawn_t = 3.0
@@ -1657,7 +1682,94 @@ func _respawn_player() -> void:
 	Sfx.play("pickup", player.global_position, 0.0, 0.7)
 	hud.rebuild_targets()
 
+# ------------------------------------------------------------------ online
+
+## Spawn everyone: our car at our spawn point, the other players' cars as puppets.
+func setup_online(lvl: String, roster: Dictionary, spawns: Dictionary) -> void:
+	var me := Net.me()
+	setup(lvl, str(roster[me].car), [])
+	player.net_name = str(roster[me].name)
+	var sp := arena.spawn_points
+	var n := sp.size()
+	var count := roster.size()
+	var idx_of := func(id) -> int: return int(float(int(spawns[id])) * n / maxi(count, 1)) % n
+	var mi: int = idx_of.call(me)
+	player.global_transform = Transform3D(Basis(Vector3.UP, arena.spawn_heads[mi]), sp[mi] + Vector3(0, 1.6, 0))
+	_cam_yaw = player.heading()
+	for id in roster:
+		if id == me:
+			continue
+		var k: int = idx_of.call(id)
+		_spawn(str(roster[id].car), false, sp[k], 1.25, arena.spawn_heads[k], id)
+	hud.rebuild_targets()
+	lives = 0
+
+func _online_check() -> void:
+	if player.dead:
+		if _respawn_t < 0.0:
+			_respawn_t = 3.0
+			hud.big("WRECKED  ·  BACK IN 3", 2.5)
+		_respawn_t -= get_physics_process_delta_time()
+		if _respawn_t <= 0.0:
+			_respawn_t = -1.0
+			_respawn_player()
+			Net.send_respawn(player.key, player.global_position, player.heading())
+	if Net.is_host and match_time >= Net.time_limit:
+		Net.end_match()
+
+func online_time_left() -> float:
+	return maxf(0.0, Net.time_limit - match_time)
+
+func net_use(c: Car, w: String) -> void:
+	var keep := c.sel
+	c.sel = w
+	if w == "special":
+		c.sig.n = maxi(c.sig.n, 1)
+	elif w in c.weapons:
+		c.weapons[w] = maxi(c.weapons[w], 1)
+	else:
+		return
+	c.sp_cd = 0.0
+	use_selected(c)
+	c.sel = keep
+
+func net_kill(c: Car, killer) -> void:
+	c._die(killer)
+
+func net_respawn(id: int, key: String, pos: Vector3, head: float) -> void:
+	var c := _spawn(key, false, pos - Vector3(0, 1.6, 0), 1.25, head, id)
+	c.shield = 3.0
+	hud.rebuild_targets()
+
+func net_remove(c: Car, _id: int) -> void:
+	if is_instance_valid(c):
+		cars.erase(c)
+		c.queue_free()
+	hud.rebuild_targets()
+	hud.toast("A PLAYER LEFT")
+
+func net_pad_taken(i: int) -> void:
+	if i < 0 or i >= arena.pads.size():
+		return
+	var p = arena.pads[i]
+	p.t = 14.0 if p.type == "health" else 8.0
+	p.item.visible = false
+	p.light.visible = false
+
+func online_over(scores: Dictionary) -> void:
+	if state == "end":
+		return
+	var top: Array = Net.ranking()
+	var win: bool = top.size() > 0 and top[0][0] == Net.me()
+	state = "end"
+	state_t = 0.0
+	result = "win" if win else "lose"
+	Engine.time_scale = 0.6
+	hud.big("YOU WIN!" if win else ("%s WINS" % top[0][1] if top.size() > 0 else "MATCH OVER"), 3.0)
+
 func hitstop(dur: float) -> void:
+	if Net.online:
+		return
 	if state != "play":
 		return
 	Engine.time_scale = 0.04

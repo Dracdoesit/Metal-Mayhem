@@ -44,6 +44,14 @@ var flip_t := 0.0
 var prev_vel := Vector3.ZERO
 var boosting := false
 var qturn := 0.0          # yaw left to turn in a quick 180
+# online: a puppet is another player's car, moved by their updates
+var puppet := false
+var net_id := 0
+var net_name := ""
+var net_pos := Vector3.ZERO
+var net_rot := Quaternion.IDENTITY
+var net_vel := Vector3.ZERO
+var net_age := 0.0
 var qturn_cd := 0.0
 var drift_t := 0.0
 var _ram_cd := {}
@@ -315,16 +323,55 @@ func _all_meshes(n: Node) -> Array:
 	return out
 
 func display_name() -> String:
-	return def.car
+	return net_name if net_name != "" else def.car
+
+## Online: make this car follow another player's updates instead of its own physics.
+func make_puppet(id: int, pname: String) -> void:
+	puppet = true
+	net_id = id
+	net_name = pname
+	net_pos = global_position
+	net_rot = global_basis.get_rotation_quaternion()
+	freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
+	set("freeze", true)
+
+func net_snapshot(pos: Vector3, rot: Quaternion, vel: Vector3, nhp: float, bits: int, s: String, fr: float, sh: float, cl: float) -> void:
+	net_pos = pos
+	net_rot = rot
+	net_vel = vel
+	net_age = 0.0
+	if not dead:
+		hp = nhp
+	inp.fire = (bits & 1) != 0
+	boosting = (bits & 2) != 0
+	if s in weapons or s == "mg" or s == "special":
+		sel = s
+	frozen = fr
+	if fr > 0.0:
+		frozen_max = maxf(frozen_max, fr)
+	shield = sh
+	cloak = cl
+
+func _net_follow(dt: float) -> void:
+	net_age += dt
+	var want := net_pos + net_vel * minf(net_age, 0.25)
+	var gp := global_position
+	if gp.distance_to(want) > 12.0:
+		gp = want
+	else:
+		gp = gp.lerp(want, clampf(dt * 14.0, 0.0, 1.0))
+	var q := global_basis.get_rotation_quaternion().slerp(net_rot, clampf(dt * 14.0, 0.0, 1.0))
+	global_transform = Transform3D(Basis(q), gp)
+	prev_vel = net_vel
 
 func forward() -> Vector3:
 	return global_basis.z
 
 func speed() -> float:
-	return linear_velocity.length()
+	return (net_vel if puppet and not dead else linear_velocity).length()
 
 func fwd_speed() -> float:
-	return linear_velocity.dot(global_basis.z)
+	return (net_vel if puppet and not dead else linear_velocity).dot(global_basis.z)
 
 func heading() -> float:
 	var f := global_basis.z
@@ -337,6 +384,9 @@ func center() -> Vector3:
 
 func _physics_process(dt: float) -> void:
 	var M = MatchScene.current
+	if puppet and not dead:
+		_net_follow(dt)
+		return
 	if dead:
 		engine_force = 0.0
 		steering = 0.0
@@ -582,11 +632,27 @@ func take_damage(amount: float, source, kind := "", flash := true) -> void:
 	if dead or amount <= 0.0:
 		return
 	var M = MatchScene.current
+	# online: the shooter's machine decides hits and the victim's machine applies them
+	if Net.online and not Net.applying:
+		if puppet:
+			if source is Car and source.is_player:
+				if shield > 0.0 and kind != "burn":
+					if M:
+						M.fx.sparks(center(), 6, Color(0.4, 0.8, 1.0))
+					return
+				Net.send_damage(self, amount, kind)
+				if flash:
+					hit_flash = minf(1.0, hit_flash + 0.25)
+				if M:
+					M.player_hit_enemy(self, amount, kind)
+			return
+		elif source is Car and source.puppet:
+			return
 	if shield > 0.0 and kind != "burn" and kind != "lava":
 		if M:
 			M.fx.sparks(center(), 6, Color(0.4, 0.8, 1.0))
 		return
-	if is_player and source is Car and source != self:
+	if is_player and source is Car and source != self and not Net.online:
 		amount *= Game.diff().dmg
 	if source is Car and source.cloak > 0.0 and kind == "mg":
 		amount *= 2.0
@@ -665,8 +731,13 @@ func _die(killer) -> void:
 	shield = 0.0
 	flame_t = 0.0
 	var M = MatchScene.current
+	if puppet:
+		set("freeze", false)
+		linear_velocity = net_vel
 	if M:
 		M.on_car_died(self, killer)
+	if is_player and Net.online and M and M.player == self:
+		Net.send_died(killer.net_id if killer is Car and killer.puppet else 0)
 	# wreck pops up and tumbles
 	apply_central_impulse(Vector3(randf_range(-1.5, 1.5), 5.0, randf_range(-1.5, 1.5)) * mass)
 	apply_torque_impulse(Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * mass * 1.5)
@@ -679,7 +750,11 @@ func _on_body_entered(other: Node) -> void:
 	if M == null:
 		return
 	if other is Car:
-		if other.get_instance_id() < get_instance_id():
+		if Net.online:
+			# online each machine only scores hits between its own car and the others
+			if not is_player or other.dead:
+				return
+		elif other.get_instance_id() < get_instance_id():
 			return
 		var rel: Vector3 = prev_vel - other.prev_vel
 		var closing := rel.length()

@@ -18,6 +18,7 @@ var wname: Label
 var wammo: Label
 var wcells := {}
 var enemies_lbl: Label
+var board_lbl: Label
 var stage_lbl: Label
 var speed_lbl: Label
 var feed_box: VBoxContainer
@@ -351,6 +352,17 @@ func _top() -> void:
 	enemies_lbl = UI.label("", 30, Color(1, 0.45, 0.2), true, 4)
 	enemies_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(enemies_lbl)
+	if Net.online:
+		# online scoreboard, under the radar
+		var bp := UI.panel()
+		bp.anchor_left = 1.0
+		bp.anchor_right = 1.0
+		bp.offset_left = -260
+		bp.offset_right = -20
+		bp.offset_top = 236
+		root.add_child(bp)
+		board_lbl = UI.label("", 18, Color(1, 0.9, 0.8), true)
+		bp.add_child(board_lbl)
 	score_lbl = UI.label("SCORE 0", 24, Color(1, 0.9, 0.5), true, 4)
 	score_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(score_lbl)
@@ -394,6 +406,9 @@ func _pause_menu() -> void:
 	var help := UI.label(Controls.TEXT, 16, Color(0.8, 0.8, 0.8))
 	v.add_child(help)
 
+func is_paused() -> bool:
+	return pause_box.visible
+
 func show_pause(on: bool) -> void:
 	pause_box.visible = on
 	if on:
@@ -413,7 +428,7 @@ func tick(dt: float) -> void:
 	(hp_bar.get_theme_stylebox("fill") as StyleBoxFlat).bg_color = Color(0.2, 0.95, 0.35).lerp(Color(1, 0.15, 0.05), 1.0 - r) if r > 0.25 else Color(1, 0.1, 0.05) * (0.7 + 0.3 * sin(Time.get_ticks_msec() * 0.015))
 	hp_num.text = str(int(ceil(p.hp)))
 	boost_bar.value = p.boost
-	lives_lbl.text = "LIVES: " + str(M.lives + (0 if p.dead else 1))
+	lives_lbl.text = ("KILLS: %d" % int(Net.scores.get(Net.me(), {}).get("kills", 0))) if Net.online else "LIVES: " + str(M.lives + (0 if p.dead else 1))
 	var st := []
 	if p.frozen > 0.0:
 		st.append("FROZEN")
@@ -445,7 +460,17 @@ func tick(dt: float) -> void:
 			c.state = k == w
 			c.cell.add_theme_stylebox_override("panel", c.on if c.state else c.off)
 	var left := M.enemies_remaining()
-	if not M.mission.is_empty():
+	if Net.online:
+		var tl: float = M.online_time_left()
+		enemies_lbl.text = "TIME %d:%02d   ·   FIRST TO %d KILLS" % [int(tl) / 60, int(tl) % 60, Net.kill_limit]
+		if board_lbl:
+			var lines := []
+			var rank := 1
+			for e in Net.ranking():
+				lines.append("%d. %s   %d" % [rank, e[1].to_upper().substr(0, 12), e[2]] + ("  ◄" if e[0] == Net.me() else ""))
+				rank += 1
+			board_lbl.text = "\n".join(lines)
+	elif not M.mission.is_empty():
 		enemies_lbl.text = M.objective_text()
 	else:
 		enemies_lbl.text = ("BOSS" if M.boss and not M.boss.dead else str(left) + (" ENEMY LEFT" if left == 1 else " ENEMIES LEFT"))

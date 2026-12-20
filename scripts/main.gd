@@ -36,6 +36,25 @@ func _ready() -> void:
 		Game.mission = Missions.by_id(mp[0]) if mp[0] != "weekly" else Missions.weekly()[0]
 		Game.driver = mp[1] if mp.size() > 1 else "hornet"
 		_start_mission()
+	elif args.has("nethost"):
+		# test hook: --nethost=level:car:players[:seconds]
+		var hp: PackedStringArray = str(args.nethost).split(":")
+		_wire_net()
+		Net.my_name = "Host"
+		Net.my_car = hp[1] if hp.size() > 1 else "hornet"
+		Net.level = hp[0]
+		Net.auto_start = int(hp[2]) if hp.size() > 2 else 2
+		if hp.size() > 3:
+			Net.time_limit = float(hp[3])
+		print("NET host ", Net.host())
+		_ensure_showroom()
+		_lobby()
+	elif args.has("netjoin"):
+		var jp: PackedStringArray = str(args.netjoin).split(":")
+		_wire_net()
+		Net.my_name = "Guest" + str(randi() % 100)
+		Net.my_car = jp[1] if jp.size() > 1 else "bulwark"
+		print("NET join ", Net.join(jp[0]))
 	elif args.has("menu"):
 		_title()
 		if str(args.menu) == "select":
@@ -167,9 +186,16 @@ func _sim_log() -> void:
 		await get_tree().create_timer(step, true, false, false).timeout
 		t += step
 		if match_node == null:
+			if args.has("nethost") or args.has("netjoin"):
+				continue
 			print("SIM match over at ", t)
 			break
 		var m := match_node
+		if Net.online:
+			print("NET t=%d players=%d hp=%d pos=%s dead=%s scores=%s" % [t, m.cars.size(), int(m.player.hp), str(m.player.global_position.round()), str(m.player.dead), str(Net.ranking())])
+			for c in m.cars:
+				if c.puppet and not c.dead:
+					print("   puppet ", c.net_name, " at ", c.global_position.round(), " hp=", int(c.hp), " dist=", int(c.global_position.distance_to(m.player.global_position)))
 		var d := 0.0
 		var n := 0
 		var spd := 0.0
@@ -288,6 +314,9 @@ func _title() -> void:
 	var b2 := UI.button("BATTLE", 28)
 	b2.pressed.connect(func(): Sfx.play("select"); _select("battle"))
 	v.add_child(b2)
+	var bo := UI.button("ONLINE", 28)
+	bo.pressed.connect(func(): Sfx.play("select"); _online())
+	v.add_child(bo)
 	var bg := UI.button("GARAGE", 28)
 	bg.pressed.connect(func(): Sfx.play("select"); _garage())
 	v.add_child(bg)
@@ -1212,3 +1241,215 @@ func _ending() -> void:
 	v.add_child(hc)
 	b.grab_focus()
 	Sfx.play("horn", null, -6.0, 1.2)
+
+# ---------------------------------------------------------------- online
+
+var _net_wired := false
+var _addr := ""
+var _net_err := ""
+
+func _wire_net() -> void:
+	if _net_wired:
+		return
+	_net_wired = true
+	Net.lobby_changed.connect(func(): if screen and screen.has_meta("lobby"): _lobby())
+	Net.failed.connect(func(msg: String):
+		_net_err = msg
+		if match_node:
+			_free_match()
+		_online())
+	Net.match_start.connect(_start_online)
+	Net.match_over.connect(func(s: Dictionary): if match_node: match_node.online_over(s))
+
+func _owned_cars() -> Array:
+	return Data.DRIVER_KEYS.filter(func(k): return Game.owns(k))
+
+## Online menu: your name and car, then host a game or join a friend's.
+func _online() -> void:
+	_wire_net()
+	_ensure_showroom()
+	showroom.show_car(Net.my_car)
+	_clear()
+	var p := UI.panel()
+	p.position = Vector2(80, 60)
+	p.custom_minimum_size = Vector2(720, 0)
+	screen.add_child(p)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	p.add_child(v)
+	v.add_child(UI.label("PLAY ONLINE", 56, Color(1, 0.55, 0.12), true, 6))
+	v.add_child(UI.label("One player hosts, friends join with the host's address.\nOn the same Wi-Fi it just works. Over the internet the host\nneeds port %d (UDP) forwarded on their router." % Net.PORT, 20, Color(0.85, 0.82, 0.78)))
+	if _net_err != "":
+		v.add_child(UI.label(_net_err, 20, Color(1, 0.4, 0.3), true))
+		_net_err = ""
+	var nr := HBoxContainer.new()
+	nr.add_child(UI.label("YOUR NAME  ", 24, Color.WHITE, true))
+	var name_in := LineEdit.new()
+	name_in.text = Net.my_name
+	name_in.max_length = 16
+	name_in.custom_minimum_size = Vector2(320, 44)
+	name_in.add_theme_font_size_override("font_size", 24)
+	name_in.text_changed.connect(func(t): Net.my_name = t if t.strip_edges() != "" else "Player")
+	nr.add_child(name_in)
+	v.add_child(nr)
+	v.add_child(_car_picker())
+	var bh := UI.button("HOST A GAME", 30)
+	bh.pressed.connect(func():
+		Sfx.play("select")
+		var err := Net.host()
+		if err != "":
+			_net_err = err
+			_online()
+		else:
+			_lobby())
+	v.add_child(bh)
+	var jr := HBoxContainer.new()
+	jr.add_theme_constant_override("separation", 10)
+	var addr := LineEdit.new()
+	addr.placeholder_text = "host address, e.g. 192.168.1.20"
+	addr.text = _addr
+	addr.custom_minimum_size = Vector2(400, 48)
+	addr.add_theme_font_size_override("font_size", 22)
+	addr.text_changed.connect(func(t): _addr = t)
+	jr.add_child(addr)
+	var bj := UI.button("JOIN", 30)
+	bj.pressed.connect(func():
+		Sfx.play("select")
+		if _addr.strip_edges() == "":
+			_net_err = "Type the host's address first."
+			_online()
+			return
+		var err := Net.join(_addr)
+		if err != "":
+			_net_err = err
+			_online()
+		else:
+			_lobby())
+	jr.add_child(bj)
+	v.add_child(jr)
+	v.add_child(_back_button(func(): Net.leave(); _title()))
+	bh.grab_focus()
+
+func _car_picker() -> HBoxContainer:
+	var cr := HBoxContainer.new()
+	cr.add_theme_constant_override("separation", 10)
+	cr.add_child(UI.label("YOUR CAR  ", 24, Color.WHITE, true))
+	var cars := _owned_cars()
+	var lbl := UI.label(Data.DRIVERS[Net.my_car].car, 28, Color(1, 0.75, 0.3), true)
+	lbl.custom_minimum_size = Vector2(220, 0)
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var step := func(d: int):
+		var i := cars.find(Net.my_car)
+		Net.set_car(cars[(i + d + cars.size()) % cars.size()])
+		lbl.text = Data.DRIVERS[Net.my_car].car
+		showroom.show_car(Net.my_car)
+		Sfx.play("click")
+	var bl := UI.button("<", 26)
+	bl.pressed.connect(step.bind(-1))
+	var br := UI.button(">", 26)
+	br.pressed.connect(step.bind(1))
+	cr.add_child(bl)
+	cr.add_child(lbl)
+	cr.add_child(br)
+	return cr
+
+## Waiting room: who's in, the map, and (for the host) the start button.
+func _lobby() -> void:
+	_clear()
+	screen.set_meta("lobby", true)
+	var p := UI.panel()
+	p.position = Vector2(80, 60)
+	p.custom_minimum_size = Vector2(720, 0)
+	screen.add_child(p)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	p.add_child(v)
+	v.add_child(UI.label("LOBBY", 56, Color(1, 0.55, 0.12), true, 6))
+	if Net.is_host:
+		var ads := Net.local_addresses()
+		v.add_child(UI.label("Friends join with:  " + ("   or   ".join(ads) if ads.size() > 0 else "this computer's address"), 24, Color(0.5, 1, 0.6), true))
+	elif Net.players.is_empty():
+		v.add_child(UI.label("Connecting to " + _addr + " ...", 24, Color(1, 0.85, 0.4), true))
+	v.add_child(UI.label("PLAYERS (%d / %d)" % [Net.players.size(), Net.MAX_PLAYERS], 26, Color.WHITE, true))
+	var ids := Net.players.keys()
+	ids.sort()
+	for id in ids:
+		var pl: Dictionary = Net.players[id]
+		var tag := "  (host)" if id == 1 else ""
+		var you := "  ◄ you" if Net.online and id == Net.me() else ""
+		v.add_child(UI.label("   %s   ·   %s%s%s" % [pl.name, Data.DRIVERS[pl.car].car if Data.DRIVERS.has(pl.car) else pl.car, tag, you], 24, Color(1, 0.9, 0.8)))
+	v.add_child(_car_picker())
+	v.add_child(UI.label("MAP:  " + Data.LEVELS[Net.level].name + "      %d MINUTES · FIRST TO %d KILLS" % [int(Net.time_limit / 60.0), Net.kill_limit], 24, Color(1, 0.75, 0.3), true))
+	if Net.is_host:
+		var mr := HBoxContainer.new()
+		mr.add_theme_constant_override("separation", 10)
+		var maps: Array = Data.ARENA_ORDER.filter(func(k): return k != "throne")
+		var bm := UI.button("CHANGE MAP", 24)
+		bm.pressed.connect(func():
+			Net.set_level(maps[(maps.find(Net.level) + 1) % maps.size()])
+			Sfx.play("click"))
+		mr.add_child(bm)
+		var bs := UI.button("START MATCH", 30)
+		bs.disabled = Net.players.size() < 2
+		bs.pressed.connect(func(): Sfx.play("select"); Net.start_match())
+		mr.add_child(bs)
+		v.add_child(mr)
+		if Net.players.size() < 2:
+			v.add_child(UI.label("Waiting for at least one more player...", 20, Color(0.8, 0.78, 0.75)))
+	else:
+		v.add_child(UI.label("Waiting for the host to start...", 22, Color(0.8, 0.78, 0.75)))
+	v.add_child(_back_button(func(): Net.leave(); _online()))
+
+func _start_online(lvl: String, roster: Dictionary, spawns: Dictionary) -> void:
+	Game.mode = "online"
+	_clear()
+	if showroom:
+		showroom.queue_free()
+		showroom = null
+	var bg := ColorRect.new()
+	UI.full(bg)
+	bg.color = Color(0.02, 0.015, 0.015)
+	screen.add_child(bg)
+	var l := UI.label("LOADING  " + Data.LEVELS[lvl].name, 40, Color(1, 0.55, 0.12), true, 6)
+	l.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	screen.add_child(l)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	match_node = MatchScene.new()
+	add_child(match_node)
+	match_node.setup_online(lvl, roster, spawns)
+	match_node.finished.connect(func(_r, _s): _online_results())
+	match_node.quit_requested.connect(func(): _free_match(); Net.leave(); _online())
+	match_node.restart_requested.connect(func(): pass)
+	screen.queue_free()
+	screen = null
+
+func _online_results() -> void:
+	if args.has("sim"):
+		print("NET RESULT ", Net.ranking())
+		get_tree().quit()
+		return
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_free_match()
+	_ensure_showroom()
+	showroom.show_car(Net.my_car)
+	_clear()
+	var p := UI.panel()
+	p.position = Vector2(80, 60)
+	p.custom_minimum_size = Vector2(720, 0)
+	screen.add_child(p)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	p.add_child(v)
+	var rk := Net.ranking()
+	var win: bool = rk.size() > 0 and rk[0][0] == Net.me()
+	v.add_child(UI.label("YOU WIN!" if win else "MATCH OVER", 72, Color(1, 0.6, 0.1) if win else Color(0.95, 0.9, 0.85), true, 8))
+	var i := 1
+	for e in rk:
+		v.add_child(UI.label("%d.  %s      %d kills   %d wrecked" % [i, e[1], e[2], e[3]], 28, Color(1, 0.85, 0.3) if e[0] == Net.me() else Color.WHITE, true))
+		i += 1
+	var bl := UI.button("BACK TO LOBBY", 28)
+	bl.pressed.connect(func(): Sfx.play("select"); _lobby() if Net.online else _online())
+	v.add_child(bl)
+	v.add_child(_back_button(func(): Net.leave(); _title()))
+	bl.grab_focus()
