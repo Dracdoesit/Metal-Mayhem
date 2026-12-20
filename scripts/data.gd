@@ -90,9 +90,9 @@ const BACKPACK_MAX := 20
 
 # projectile tuning (speeds in m/s)
 const PROJ := {
-	"homing": {"spd": 52.0, "max": 76.0, "turn": 3.0, "dmg": 20.0, "splash": 10.0, "life": 4.0, "home": true, "size": 1.0, "col": Color("ff3b22")},
-	"fire": {"spd": 80.0, "max": 92.0, "turn": 0.0, "dmg": 24.0, "splash": 7.0, "life": 2.5, "home": false, "burn": 3.0, "size": 0.9, "col": Color("ff6a00")},
-	"power": {"spd": 36.0, "max": 54.0, "turn": 0.8, "dmg": 60.0, "splash": 20.0, "life": 5.0, "home": true, "size": 1.8, "col": Color("ffd000")},
+	"homing": {"spd": 55.0, "max": 80.0, "turn": 5.5, "dmg": 20.0, "splash": 10.0, "life": 4.0, "home": true, "size": 1.0, "col": Color("ff3b22")},
+	"fire": {"spd": 80.0, "max": 92.0, "turn": 2.6, "dmg": 24.0, "splash": 7.0, "life": 2.5, "home": true, "burn": 3.0, "size": 0.9, "col": Color("ff6a00")},
+	"power": {"spd": 40.0, "max": 58.0, "turn": 2.2, "dmg": 60.0, "splash": 20.0, "life": 5.0, "home": true, "size": 1.8, "col": Color("ffd000")},
 	"hell": {"spd": 84.0, "max": 98.0, "turn": 0.5, "dmg": 30.0, "splash": 7.0, "life": 2.5, "home": true, "burn": 4.0, "size": 1.0, "col": Color("ff4010")},
 	"drone": {"spd": 42.0, "max": 58.0, "turn": 4.5, "dmg": 10.0, "splash": 3.0, "life": 4.5, "home": true, "size": 0.55, "col": Color("b06cff")},
 	"ice": {"spd": 68.0, "max": 78.0, "turn": 2.6, "dmg": 8.0, "splash": 0.0, "life": 3.0, "home": true, "freeze": 2.0, "size": 0.8, "col": Color("80e0ff")},

@@ -519,6 +519,76 @@ func forward_target(c: Car, cone: float, rng: float) -> Car:
 			best = o
 	return best
 
+## Lock-on for missiles: the best enemy in the cone ahead; the player's homing missiles
+## also fall back to the nearest enemy anywhere in range.
+func missile_target(c: Car, cone: float, rng: float) -> Car:
+	var t := forward_target(c, cone, rng)
+	if t == null and c.is_player and cone >= 0.9:
+		t = nearest_enemy(c, rng * 0.6)
+	return t
+
+## Launch direction: straight at the target's lead point when there is one, else ahead.
+func _aim_dir(from: Vector3, t: Car, f: Vector3) -> Vector3:
+	if t == null:
+		var d := f
+		d.y = clampf(d.y, -0.05, 0.08)
+		return d.normalized()
+	var tc := t.center()
+	var eta := tc.distance_to(from) / 70.0
+	return (tc + t.linear_velocity * eta - from).normalized()
+
+## Test hook (--hittest): place an enemy at set spots in front of the player and fire each
+## missile type at it, printing the hit rate.
+func hit_test(kinds: Array) -> void:
+	var cases := [[25.0, 0.0, false], [50.0, 0.0, false], [90.0, 0.0, false], [40.0, 0.35, false], [60.0, -0.5, false], [45.0, 0.0, true], [70.0, 0.25, true]]
+	var foe: Car = null
+	for c in cars:
+		if c != player and not c.is_boss:
+			foe = c
+			break
+	for a in ais:
+		a.car.inp.throttle = 0.0
+		a.car.inp.fire = false
+		a.car.inp.special = false
+	ais.clear()
+	reinforce.clear()
+	for o in cars:
+		if o != player and o != foe:
+			o.global_position += Vector3(0, -200, 0)
+			o.freeze(999.0)
+	var total := {}
+	for k in kinds:
+		var hits := 0
+		for cs in cases:
+			player.linear_velocity = Vector3.ZERO
+			player.angular_velocity = Vector3.ZERO
+			var f := player.forward()
+			f.y = 0
+			f = f.normalized().rotated(Vector3.UP, cs[1])
+			var pos: Vector3 = player.global_position + f * cs[0]
+			pos.y = arena.ground_height(pos.x, pos.z) + 1.2
+			foe.hp = foe.max_hp
+			foe.dead = false
+			foe.global_transform = Transform3D(Basis(Vector3.UP, player.rotation.y + PI / 2 if cs[2] else player.rotation.y), pos)
+			foe.linear_velocity = (player.global_basis.x * 14.0) if cs[2] else Vector3.ZERO
+			await get_tree().create_timer(0.3).timeout
+			var hp0 := foe.hp
+			player.weapons[k] = 5
+			player.sel = k
+			player.sp_cd = 0.0
+			use_selected(player)
+			for i in 30:
+				if cs[2]:
+					foe.linear_velocity = foe.linear_velocity.normalized() * 14.0 if foe.linear_velocity.length() > 1.0 else player.global_basis.x * 14.0
+				await get_tree().create_timer(0.1).timeout
+			var hit := foe.hp < hp0 - 5.0
+			if hit:
+				hits += 1
+			print("HITTEST ", k, " dist=", cs[0], " ang=", cs[1], " moving=", cs[2], " -> ", "HIT" if hit else "MISS")
+		total[k] = "%d/%d" % [hits, cases.size()]
+	print("HITTEST RESULT ", total)
+	get_tree().quit()
+
 func nearest_enemy(c: Car, rng := 9999.0) -> Car:
 	var best: Car = null
 	var bd := rng
@@ -557,13 +627,16 @@ func use_selected(c: Car) -> void:
 		"homing":
 			# kicks out up and to one side, then curves in on the target
 			var side := c.global_basis.x * (1.0 if randf() < 0.5 else -1.0)
-			launch(c, "homing", top, (f + Vector3(0, 0.55, 0) + side * 0.6).normalized(), forward_target(c, 1.0, 160.0))
+			var ht := missile_target(c, 1.2, 170.0)
+			launch(c, "homing", top, (_aim_dir(top, ht, f) + Vector3(0, 0.18, 0) + side * 0.22).normalized(), ht)
 			Sfx.play("missile", top)
 		"fire":
-			launch(c, "fire", top, f, null)
+			var ft := missile_target(c, 0.62, 140.0)
+			launch(c, "fire", top, _aim_dir(top, ft, f), ft)
 			Sfx.play("missile", top, 0.0, 1.2)
 		"power":
-			launch(c, "power", top, (f + Vector3(0, 0.05, 0)).normalized(), forward_target(c, 0.8, 160.0))
+			var pt := missile_target(c, 0.9, 170.0)
+			launch(c, "power", top, _aim_dir(top, pt, f), pt)
 			Sfx.play("missile", top, 3.0, 0.7)
 		"napalm":
 			launch(c, "napalm", top + Vector3(0, 0.5, 0), f, null, "lob", f * 30.0 + Vector3(0, 13.0, 0) + c.linear_velocity * 0.8)

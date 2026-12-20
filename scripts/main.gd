@@ -49,6 +49,9 @@ func _ready() -> void:
 		_auto_shots()
 	if args.has("sim"):
 		_sim_log()
+	if args.has("hittest"):
+		get_tree().create_timer(6.0, true, false, true).timeout.connect(func():
+			match_node.hit_test(str(args.hittest).split("+") if str(args.hittest) != "true" else ["homing", "fire", "power"]))
 
 ## Render the 3D view at a fixed internal resolution and upscale with FSR, so a Retina
 ## screen costs the same as a 1080p one. The HUD still draws at full resolution.

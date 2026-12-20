@@ -336,11 +336,14 @@ func tick(dt: float) -> void:
 	(vignette.material as ShaderMaterial).set_shader_parameter("amt", clampf(_dmg + low, 0.0, 1.0))
 	# lock-on reticle
 	var lk: Car = null
-	if not p.dead and (w == "homing" or w == "power" or (w == "special" and p.def.get("power", "") in ["swarm", "mortar"])):
+	var mis := w in ["homing", "fire", "power"]
+	if not p.dead and mis:
+		lk = M.missile_target(p, {"homing": 1.2, "fire": 0.62, "power": 0.9}[w], 140.0 if w == "fire" else 170.0)
+	elif not p.dead and w == "special" and p.def.get("power", "") in ["swarm", "mortar"]:
 		lk = M.forward_target(p, 0.9, 150.0)
 	if lk == null and not p.dead:
 		lk = M.forward_target(p, 0.22, 110.0)
-	(reticle as Reticle).set_target(lk, M.cam, w != "special" and lk != null and (w == "homing" or w == "power"))
+	(reticle as Reticle).set_target(lk, M.cam, lk != null and mis)
 	radar.queue_redraw()
 	if _hit_t > 0.0:
 		_hit_t -= dt

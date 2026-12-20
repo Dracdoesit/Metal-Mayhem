@@ -190,14 +190,22 @@ func _physics_process(dt: float) -> void:
 	var from := global_position
 	if mode == "fly":
 		if P.home and is_instance_valid(target) and not target.dead and target.cloak <= 0.0:
-			var to_t: Vector3 = (target.center() - from).normalized()
+			# lead the target: aim where it will be when the missile gets there
+			var tc: Vector3 = target.center()
+			var eta := tc.distance_to(from) / maxf(_speed, 1.0)
+			var aim: Vector3 = tc + target.linear_velocity * clampf(eta, 0.0, 1.5)
+			var to_t: Vector3 = (aim - from).normalized()
 			var cur := vel.normalized()
-			# homing darts start lazy and tighten up, so they swing out in a curve first
+			# homing darts curve in quickly; they steer harder the closer they get, so they don't orbit
 			var age: float = P.life - life
-			var turn: float = P.turn * (clampf(age / 0.7, 0.25, 1.0) if kind == "homing" else 1.0)
+			var dist := tc.distance_to(from)
+			var turn: float = P.turn * (clampf(age / 0.35, 0.6, 1.0) if kind == "homing" else 1.0) * (1.0 + clampf((25.0 - dist) / 10.0, 0.0, 2.0))
+			if is_instance_valid(shooter) and not shooter.is_player and kind in ["homing", "fire", "power"]:
+				turn *= 0.55     # enemy missiles stay dodgeable
 			var nd := cur.slerp(to_t, clampf(turn * dt, 0.0, 1.0)).normalized()
 			_speed = minf(P.max, _speed + 40.0 * dt)
 			vel = nd * _speed
+			_avoid(from, dt, dist)
 		else:
 			_speed = minf(P.max, _speed + 30.0 * dt)
 			vel = vel.normalized() * _speed
@@ -211,9 +219,10 @@ func _physics_process(dt: float) -> void:
 		var near := 1.0
 		if is_instance_valid(target):
 			near = clampf((target.center().distance_to(from) - 6.0) / 25.0, 0.0, 1.0)
+		near *= clampf(age2 / 0.3, 0.0, 1.0)
 		var side := vel.cross(Vector3.UP).normalized()
 		var up := side.cross(vel).normalized()
-		vel += (side * sin(age2 * 7.0 + _phase) * 38.0 + up * cos(age2 * 5.0 + _phase) * 14.0) * dt * near
+		vel += (side * sin(age2 * 7.0 + _phase) * 14.0 + up * cos(age2 * 5.0 + _phase) * 5.0) * dt * near
 		vel = vel.normalized() * _speed
 	var to := from + vel * dt
 	var space := get_world_3d().direct_space_state
@@ -240,7 +249,7 @@ func _physics_process(dt: float) -> void:
 		for c in M.cars:
 			if c == shooter or c.dead:
 				continue
-			var rr := 1.6 + (3.0 if c.is_boss else 0.0)
+			var rr := 2.6 + (3.0 if c.is_boss else 0.0)
 			if c.center().distance_to(to) < rr:
 				_detonate(to, c)
 				return
@@ -252,6 +261,17 @@ func _physics_process(dt: float) -> void:
 	if vel.length() > 0.1:
 		look_at(to + vel, Vector3.UP if absf(vel.normalized().y) < 0.98 else Vector3.RIGHT)
 		rotate_object_local(Vector3.UP, PI)
+
+## Homing missiles look ahead: a wall or building between them and the target makes them
+## climb over it rather than fly into it.
+func _avoid(from: Vector3, dt: float, dist: float) -> void:
+	var look := minf(18.0, dist - 3.0)
+	if look < 4.0:
+		return
+	var q := PhysicsRayQueryParameters3D.create(from, from + vel.normalized() * look, 1)
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if hit and not (hit.collider is Car):
+		vel = (vel.normalized() + Vector3(0, 2.2 * dt * 6.0, 0)).normalized() * _speed
 
 func _detonate(pos: Vector3, direct: Car, collider = null) -> void:
 	var M = MatchScene.current
