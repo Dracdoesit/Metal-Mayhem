@@ -34,6 +34,8 @@ var pause_box: Control
 var status_lbl: Label
 var combo_lbl: Label
 var lives_lbl: Label
+var score_lbl: Label
+var _shown_score := 0.0
 var _toast_t := 0.0
 var _big_t := 0.0
 var _dmg := 0.0
@@ -218,6 +220,9 @@ func _top() -> void:
 	enemies_lbl = UI.label("", 30, Color(1, 0.45, 0.2), true, 4)
 	enemies_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(enemies_lbl)
+	score_lbl = UI.label("SCORE 0", 24, Color(1, 0.9, 0.5), true, 4)
+	score_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(score_lbl)
 	boss_box = VBoxContainer.new()
 	boss_box.anchor_left = 0.5
 	boss_box.anchor_right = 0.5
@@ -296,7 +301,7 @@ func tick(dt: float) -> void:
 		wammo.text = "∞"
 	elif w == "special":
 		wname.text = p.def.sp + "  "
-		wammo.text = ("x" + str(p.sig.n)) if p.sig.n > 0 else ("CHARGING " + str(int(p.sig.t / 16.0 * 100.0)) + "%")
+		wammo.text = ("x" + str(p.sig.n)) if p.sig.n > 0 else ("CHARGING " + str(int(p.sig.t / (16.0 * Game.special_mul()) * 100.0)) + "%")
 	else:
 		wname.text = Data.WEAPONS[w].name + "  "
 		wammo.text = "x" + str(p.weapons[w])
@@ -311,6 +316,8 @@ func tick(dt: float) -> void:
 	var left := M.enemies_remaining()
 	enemies_lbl.text = ("BOSS" if M.boss and not M.boss.dead else str(left) + (" ENEMY LEFT" if left == 1 else " ENEMIES LEFT"))
 	speed_lbl.text = str(int(absf(p.fwd_speed()) * 3.6)) + " KM/H"
+	_shown_score = move_toward(_shown_score, M.st.score, maxf(40.0, absf(M.st.score - _shown_score) * 6.0) * dt)
+	score_lbl.text = "SCORE " + str(int(_shown_score)) + ("    x" + str(M.mult).trim_suffix(".0") + " COMBO" if M.mult > 1.0 else "")
 	if M.boss:
 		boss_bar.value = M.boss.hp / M.boss.max_hp * 100.0
 		boss_box.visible = not M.boss.dead
@@ -353,6 +360,20 @@ func _draw_hitm() -> void:
 	var c := Vector2(0, -60)
 	for d in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
 		hitm.draw_line(c + d * s * 0.5, c + d * s * 1.3, col, 3.0)
+
+## "+200 x2" rising under the kill callout.
+func score_pop(pts: int, tag: String) -> void:
+	var l := UI.label("+" + str(pts) + ("  " + tag if tag != "" else ""), 54 if tag != "" else 44, Color(1, 0.85, 0.2) if tag != "" else Color(1, 1, 1), true, 10)
+	l.anchor_left = 0.0
+	l.anchor_right = 1.0
+	l.anchor_top = 0.42
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(l)
+	var tw := l.create_tween().set_parallel(true)
+	tw.tween_property(l, "position:y", l.position.y - 70.0, 1.1).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	tw.tween_property(l, "modulate:a", 0.0, 0.5).set_delay(0.7)
+	tw.chain().tween_callback(l.queue_free)
 
 func toast(msg: String) -> void:
 	toast_lbl.text = msg

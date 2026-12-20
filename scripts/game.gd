@@ -13,6 +13,169 @@ var lives := 3
 var battle_level := "downtown"
 var battle_foes := 5
 
+# ---------------------------------------------------------------- progression
+## Everything the player earns: coins, XP and level, stars per map, garage upgrades, owned
+## drivers, daily challenges and the daily-bonus streak. Earned only by playing.
+const STARTERS := ["hornet", "bulwark", "volt", "glacier"]
+const DRIVER_PRICE := {"cinder": 800, "gale": 1100, "rampart": 1400, "mirage": 1800}
+const UPGRADES := [
+	["armor", "ARMOR PLATING", "+8% armor per level"],
+	["engine", "ENGINE TUNE", "+4% top speed and acceleration per level"],
+	["guns", "GUN DAMAGE", "+10% machine-gun damage per level"],
+	["special", "SPECIAL RECHARGE", "special recharges 10% faster per level"],
+]
+const UPG_MAX := 5
+const UPG_COST := [200, 400, 700, 1100, 1600]
+const CHALLENGES := [
+	{"id": "kills", "text": "Wreck %d cars", "goals": [6, 10, 15], "reward": 150},
+	{"id": "wins", "text": "Win %d matches", "goals": [1, 2, 3], "reward": 200},
+	{"id": "streak2", "text": "Get %d double kills", "goals": [1, 2, 3], "reward": 200},
+	{"id": "streak3", "text": "Get a triple kill", "goals": [1], "reward": 300},
+	{"id": "missiles", "text": "Fire %d missiles", "goals": [10, 20, 30], "reward": 120},
+	{"id": "pickups", "text": "Collect %d pickups", "goals": [15, 25, 40], "reward": 120},
+	{"id": "dmg", "text": "Deal %d damage", "goals": [1500, 3000, 5000], "reward": 150},
+	{"id": "specials", "text": "Use your special %d times", "goals": [4, 8, 12], "reward": 150},
+	{"id": "stars3", "text": "Earn 3 stars on any map", "goals": [1], "reward": 300},
+	{"id": "flawless", "text": "Win without losing a life %d times", "goals": [1, 2], "reward": 250},
+]
+var profile := {"coins": 0, "xp": 0, "level": 1, "stars": {}, "best": {}, "upg": {"armor": 0, "engine": 0, "guns": 0, "special": 0},
+	"owned": STARTERS.duplicate(), "daily": {}, "bonus_day": "", "bonus_streak": 0, "matches": 0}
+
+static func xp_for(level: int) -> int:
+	return 800 + level * 400
+
+func upg(k: String) -> int:
+	return int(profile.upg.get(k, 0))
+
+func armor_mul() -> float:
+	return 1.0 + 0.08 * upg("armor")
+
+func engine_mul() -> float:
+	return 1.0 + 0.04 * upg("engine")
+
+func gun_mul() -> float:
+	return 1.0 + 0.10 * upg("guns")
+
+func special_mul() -> float:
+	return 1.0 / (1.0 + 0.10 * upg("special"))
+
+func owns(k: String) -> bool:
+	return k in profile.owned
+
+func buy_driver(k: String) -> bool:
+	var price: int = DRIVER_PRICE.get(k, 0)
+	if owns(k) or profile.coins < price:
+		return false
+	profile.coins -= price
+	profile.owned.append(k)
+	save()
+	return true
+
+func buy_upgrade(k: String) -> bool:
+	var l := upg(k)
+	if l >= UPG_MAX or profile.coins < UPG_COST[l]:
+		return false
+	profile.coins -= UPG_COST[l]
+	profile.upg[k] = l + 1
+	save()
+	return true
+
+static func today() -> String:
+	var d := Time.get_date_dict_from_system()
+	return "%04d-%02d-%02d" % [d.year, d.month, d.day]
+
+## Three challenges a day, picked from the date so they are the same all day.
+func daily() -> Array:
+	var t := today()
+	if profile.daily.get("date", "") != t:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = hash(t)
+		var pool := range(CHALLENGES.size())
+		var list := []
+		for i in 3:
+			var j: int = pool.pop_at(rng.randi() % pool.size())
+			var c: Dictionary = CHALLENGES[j]
+			var gi: int = rng.randi() % c.goals.size()
+			var goal: int = c.goals[gi]
+			list.append({"id": c.id, "text": c.text % goal if "%d" in c.text else c.text, "goal": goal, "n": 0,
+				"reward": int(c.reward * (1.0 + 0.5 * gi)), "done": false})
+		profile.daily = {"date": t, "list": list}
+		save()
+	return profile.daily.list
+
+## Once a day: coins for coming back, growing with the streak of days in a row.
+func claim_daily_bonus() -> int:
+	var t := today()
+	if profile.bonus_day == t:
+		return 0
+	var y := Time.get_date_dict_from_unix_time(int(Time.get_unix_time_from_system()) - 86400)
+	var yest := "%04d-%02d-%02d" % [y.year, y.month, y.day]
+	profile.bonus_streak = int(profile.bonus_streak) + 1 if profile.bonus_day == yest else 1
+	profile.bonus_day = t
+	var amt := 100 + 50 * mini(int(profile.bonus_streak) - 1, 6)
+	profile.coins += amt
+	save()
+	return amt
+
+static func stars_for(win: bool, st: Dictionary) -> int:
+	if not win:
+		return 0
+	var s := 1
+	if st.get("lives_lost", 0) == 0:
+		s += 1
+	if st.get("best_streak", 0) >= 3 or st.get("kills", 0) >= 6:
+		s += 1
+	return s
+
+## Bank a finished match. Returns what was earned, for the results screen.
+func record_match(level_key: String, win: bool, st: Dictionary) -> Dictionary:
+	var out := {"stars": stars_for(win, st), "old_stars": int(profile.stars.get(level_key, 0)), "done": [], "levels": 0}
+	var score: int = st.get("score", 0)
+	if win:
+		score += 500
+		if st.get("lives_lost", 0) == 0:
+			score += 300
+	out.score = score
+	out.best = score > int(profile.best.get(level_key, 0))
+	if out.best:
+		profile.best[level_key] = score
+	if out.stars > out.old_stars:
+		profile.stars[level_key] = out.stars
+	var star_bonus: int = maxi(0, out.stars - out.old_stars) * 100
+	out.coins = int(score / 10) + star_bonus
+	out.star_bonus = star_bonus
+	profile.coins += out.coins
+	profile.matches += 1
+	# challenges
+	var add := {"kills": st.get("kills", 0), "wins": 1 if win else 0, "streak2": st.get("doubles", 0), "streak3": 1 if st.get("best_streak", 0) >= 3 else 0,
+		"missiles": st.get("missiles", 0), "pickups": st.get("pickups", 0), "dmg": int(st.get("dmg", 0)), "specials": st.get("specials", 0),
+		"stars3": 1 if out.stars == 3 else 0, "flawless": 1 if win and st.get("lives_lost", 0) == 0 else 0}
+	for c in daily():
+		if c.done:
+			continue
+		c.n = mini(int(c.goal), int(c.n) + int(add.get(c.id, 0)))
+		if c.n >= c.goal:
+			c.done = true
+			profile.coins += c.reward
+			out.done.append(c)
+	# xp and level-ups
+	out.xp = score
+	out.old_level = profile.level
+	profile.xp += score
+	while profile.xp >= xp_for(profile.level):
+		profile.xp -= xp_for(profile.level)
+		profile.level += 1
+		profile.coins += 250
+		out.levels += 1
+	save()
+	return out
+
+func total_stars() -> int:
+	var n := 0
+	for k in profile.stars:
+		n += int(profile.stars[k])
+	return n
+
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_setup_input()
@@ -156,11 +319,20 @@ func load_save() -> void:
 			for k in d.settings:
 				settings[k] = d.settings[k]
 		unlocked_endings = d.get("endings", [])
+		if d.has("profile") and d.profile is Dictionary:
+			for k in d.profile:
+				profile[k] = d.profile[k]
+			for k in ["armor", "engine", "guns", "special"]:
+				if not profile.upg.has(k):
+					profile.upg[k] = 0
+			profile.level = int(profile.level)
+			profile.coins = int(profile.coins)
+			profile.xp = int(profile.xp)
 
 func save() -> void:
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f:
-		f.store_string(JSON.stringify({"settings": settings, "endings": unlocked_endings}))
+		f.store_string(JSON.stringify({"settings": settings, "endings": unlocked_endings, "profile": profile}))
 
 func diff() -> Dictionary:
 	return Data.DIFF[settings.diff]

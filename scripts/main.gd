@@ -35,6 +35,11 @@ func _ready() -> void:
 		_title()
 		if str(args.menu) == "select":
 			_select("tour")
+		elif str(args.menu) == "garage":
+			_garage()
+		elif str(args.menu) == "results":
+			_last_setup = ["downtown", "hornet", [], ""]
+			_on_match_finished("win", {"kills": 7, "best_streak": 3, "doubles": 2, "dmg": 2400.0, "missiles": 9, "specials": 3, "pickups": 12, "score": 1650, "lives_lost": 0, "time": 200.0, "hp": 0.5})
 		elif str(args.menu) == "keys":
 			_ensure_showroom()
 			_remap()
@@ -250,40 +255,183 @@ func _title() -> void:
 	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	screen.add_child(tr)
 	var v := VBoxContainer.new()
-	v.position = Vector2(90, 90)
-	v.add_theme_constant_override("separation", 12)
+	v.position = Vector2(90, 40)
+	v.add_theme_constant_override("separation", 8)
 	screen.add_child(v)
-	var t := UI.label("METAL", 130, Color(1, 0.5, 0.1), true, 16)
+	var t := UI.label("METAL", 110, Color(1, 0.5, 0.1), true, 16)
 	v.add_child(t)
-	var t2 := UI.label("MAYHEM", 130, Color(0.95, 0.92, 0.88), true, 16)
+	var t2 := UI.label("MAYHEM", 110, Color(0.95, 0.92, 0.88), true, 16)
 	t2.position.y -= 40
 	v.add_child(t2)
 	v.add_child(UI.label("THE SCRAP CROWN TOURNAMENT", 30, Color(1, 0.75, 0.4), true, 6))
 	var sp := Control.new()
-	sp.custom_minimum_size = Vector2(0, 30)
+	sp.custom_minimum_size = Vector2(0, 6)
 	v.add_child(sp)
-	var b1 := UI.button("TOURNAMENT", 34)
+	var b1 := UI.button("TOURNAMENT", 28)
 	b1.pressed.connect(func(): Sfx.play("select"); _select("tour"))
 	v.add_child(b1)
-	var b2 := UI.button("BATTLE", 34)
+	var b2 := UI.button("BATTLE", 28)
 	b2.pressed.connect(func(): Sfx.play("select"); _select("battle"))
 	v.add_child(b2)
-	var b3 := UI.button("SETTINGS", 34)
+	var bg := UI.button("GARAGE", 28)
+	bg.pressed.connect(func(): Sfx.play("select"); _garage())
+	v.add_child(bg)
+	var b3 := UI.button("SETTINGS", 28)
 	b3.pressed.connect(func(): Sfx.play("select"); _settings())
 	v.add_child(b3)
-	var b4 := UI.button("CONTROLS", 34)
+	var b4 := UI.button("CONTROLS", 28)
 	b4.pressed.connect(func(): Sfx.play("select"); _controls())
 	v.add_child(b4)
-	var b5 := UI.button("QUIT", 34)
+	var b5 := UI.button("QUIT", 28)
 	b5.pressed.connect(func(): get_tree().quit())
 	v.add_child(b5)
 	b1.grab_focus()
-	var foot := UI.label("Endings unlocked: %d / 8      M: mute" % Game.unlocked_endings.size(), 18, Color(0.7, 0.65, 0.6))
+	var bonus := Game.claim_daily_bonus()
+	_profile_strip()
+	_daily_panel()
+	if bonus > 0:
+		_popup("DAILY BONUS", "Day %d in a row: +%d coins\nCome back tomorrow for more." % [Game.profile.bonus_streak, bonus])
+	var foot := UI.label("Endings unlocked: %d / 8      Stars: %d / %d      M: mute" % [Game.unlocked_endings.size(), Game.total_stars(), Data.ARENA_ORDER.size() * 3], 18, Color(0.7, 0.65, 0.6))
 	foot.anchor_top = 1.0
 	foot.anchor_bottom = 1.0
-	foot.offset_top = -50
-	foot.offset_left = 90
+	foot.offset_top = -40
+	foot.offset_left = 520
 	screen.add_child(foot)
+
+# ---------------------------------------------------------------- progression screens
+## Level, XP bar and coins, top right of menu screens.
+func _profile_strip() -> void:
+	var p := UI.panel(Color(0.04, 0.03, 0.03, 0.85))
+	p.anchor_left = 1.0
+	p.anchor_right = 1.0
+	p.offset_left = -470
+	p.offset_right = -30
+	p.offset_top = 30
+	screen.add_child(p)
+	var v := VBoxContainer.new()
+	p.add_child(v)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 24)
+	v.add_child(h)
+	h.add_child(UI.label("LEVEL %d" % Game.profile.level, 30, Color(1, 0.6, 0.15), true, 4))
+	h.add_child(UI.label("● %d COINS" % Game.profile.coins, 30, Color(1, 0.85, 0.2), true, 4))
+	var bar := UI.bar(Color(0.3, 0.7, 1.0), 400, 14)
+	bar.value = float(Game.profile.xp) / Game.xp_for(Game.profile.level) * 100.0
+	v.add_child(bar)
+	v.add_child(UI.label("XP %d / %d" % [Game.profile.xp, Game.xp_for(Game.profile.level)], 16, Color(0.75, 0.75, 0.75)))
+
+func _daily_panel() -> void:
+	var p := UI.panel(Color(0.04, 0.03, 0.03, 0.85))
+	p.anchor_left = 1.0
+	p.anchor_right = 1.0
+	p.offset_left = -470
+	p.offset_right = -30
+	p.offset_top = 175
+	screen.add_child(p)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 6)
+	p.add_child(v)
+	v.add_child(UI.label("TODAY'S CHALLENGES", 26, Color(1, 0.55, 0.12), true, 4))
+	for c in Game.daily():
+		var h := HBoxContainer.new()
+		var t := UI.label(("✔ " if c.done else "") + c.text, 19, Color(0.5, 1, 0.55) if c.done else Color(0.92, 0.9, 0.88), true)
+		t.custom_minimum_size = Vector2(270, 0)
+		h.add_child(t)
+		h.add_child(UI.label("%d/%d" % [c.n, c.goal], 18, Color(0.8, 0.8, 0.8), true))
+		h.add_child(UI.label("   +%d ●" % c.reward, 18, Color(1, 0.85, 0.2), true))
+		v.add_child(h)
+	v.add_child(UI.label("New challenges every day.", 15, Color(0.6, 0.6, 0.6)))
+
+## A small centred message box over the current screen.
+func _popup(title: String, body: String) -> void:
+	var dim := ColorRect.new()
+	UI.full(dim)
+	dim.color = Color(0, 0, 0, 0.55)
+	screen.add_child(dim)
+	var c := CenterContainer.new()
+	UI.full(c)
+	dim.add_child(c)
+	var p := UI.panel(Color(0.06, 0.04, 0.03, 0.96))
+	c.add_child(p)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 14)
+	p.add_child(v)
+	var t := UI.label(title, 48, Color(1, 0.75, 0.2), true, 8)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(t)
+	var b := UI.label(body, 24, Color(0.95, 0.92, 0.88), true)
+	b.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(b)
+	var ok := UI.button("NICE!", 28)
+	ok.pressed.connect(func(): Sfx.play("click"); dim.queue_free())
+	v.add_child(ok)
+	ok.grab_focus.call_deferred()
+	Sfx.play("pickup")
+
+func _garage() -> void:
+	_ensure_showroom()
+	showroom.show_car(Data.DRIVER_KEYS[sel_idx])
+	_clear()
+	_profile_strip()
+	var c := CenterContainer.new()
+	UI.full(c)
+	screen.add_child(c)
+	var p := UI.panel(Color(0.04, 0.03, 0.03, 0.92))
+	c.add_child(p)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	p.add_child(v)
+	v.add_child(UI.label("GARAGE", 56, Color(1, 0.55, 0.12), true, 8))
+	v.add_child(UI.label("Upgrades work on every car. Earn coins by winning, wrecking cars, chaining kills, earning stars and finishing challenges.", 18, Color(0.75, 0.75, 0.75)))
+	var first: Button = null
+	for u in Game.UPGRADES:
+		var k: String = u[0]
+		var l := Game.upg(k)
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 16)
+		var vv := VBoxContainer.new()
+		vv.custom_minimum_size = Vector2(380, 0)
+		vv.add_child(UI.label(u[1], 26, Color(0.95, 0.92, 0.88), true, 3))
+		vv.add_child(UI.label(u[2], 16, Color(0.7, 0.7, 0.7)))
+		h.add_child(vv)
+		var pips := UI.label("■".repeat(l) + "□".repeat(Game.UPG_MAX - l), 30, Color(1, 0.6, 0.15), true)
+		pips.custom_minimum_size = Vector2(190, 0)
+		h.add_child(pips)
+		var b: Button
+		if l >= Game.UPG_MAX:
+			b = UI.button("MAXED", 24)
+			b.disabled = true
+		else:
+			var cost: int = Game.UPG_COST[l]
+			b = UI.button("UPGRADE  %d ●" % cost, 24)
+			b.disabled = Game.profile.coins < cost
+			b.pressed.connect(func():
+				if Game.buy_upgrade(k):
+					Sfx.play("pickup")
+					_garage())
+		b.custom_minimum_size = Vector2(280, 0)
+		h.add_child(b)
+		v.add_child(h)
+		if first == null and not b.disabled:
+			first = b
+	v.add_child(UI.label("DRIVERS", 26, Color(1, 0.55, 0.12), true, 4))
+	var dr := HBoxContainer.new()
+	dr.add_theme_constant_override("separation", 10)
+	v.add_child(dr)
+	for k in Game.DRIVER_PRICE:
+		var owned := Game.owns(k)
+		var price: int = Game.DRIVER_PRICE[k]
+		var b := UI.button(Data.DRIVERS[k].car + ("\nOWNED" if owned else "\n%d ●" % price), 20)
+		b.custom_minimum_size = Vector2(200, 70)
+		b.disabled = owned or Game.profile.coins < price
+		b.pressed.connect(func():
+			if Game.buy_driver(k):
+				Sfx.play("select")
+				_garage())
+		dr.add_child(b)
+	var back := _back_button(_title)
+	v.add_child(back)
+	(first if first else back).grab_focus()
 
 func _back_button(cb: Callable) -> Button:
 	var b := UI.button("BACK", 26)
@@ -333,6 +481,8 @@ func _select(mode: String) -> void:
 	v.add_child(bio)
 	if d.car in Game.unlocked_endings:
 		v.add_child(UI.label("ENDING UNLOCKED", 18, Color(0.4, 1, 0.5), true))
+	if not Game.owns(key):
+		v.add_child(UI.label("LOCKED: unlock for %d coins (you have %d). Earn coins by playing." % [Game.DRIVER_PRICE[key], Game.profile.coins], 20, Color(1, 0.75, 0.3), true))
 	# roster strip
 	var strip := HBoxContainer.new()
 	strip.anchor_top = 1.0
@@ -348,12 +498,14 @@ func _select(mode: String) -> void:
 	var confirm: Button
 	for i in Data.DRIVER_KEYS.size():
 		var k: String = Data.DRIVER_KEYS[i]
-		var b := UI.button(Data.DRIVERS[k].car, 22)
+		var b := UI.button(Data.DRIVERS[k].car + ("" if Game.owns(k) else "  🔒"), 22)
 		b.custom_minimum_size = Vector2(185, 56)
+		if not Game.owns(k):
+			b.modulate = Color(0.7, 0.7, 0.7)
 		if i == sel_idx:
 			b.add_theme_stylebox_override("normal", UI.panel_style(Color(0.5, 0.15, 0.03, 0.95), Data.DRIVERS[k].glow, 3))
 		b.pressed.connect(func():
-			if sel_idx == i:
+			if sel_idx == i and Game.owns(k):
 				_confirm_driver()
 			else:
 				sel_idx = i
@@ -372,9 +524,18 @@ func _select(mode: String) -> void:
 	bar2.add_theme_constant_override("separation", 12)
 	screen.add_child(bar2)
 	bar2.add_child(_back_button(_title))
-	confirm = UI.button("SELECT  ▶", 30)
-	confirm.custom_minimum_size = Vector2(260, 0)
-	confirm.pressed.connect(_confirm_driver)
+	if Game.owns(key):
+		confirm = UI.button("SELECT  ▶", 30)
+		confirm.pressed.connect(_confirm_driver)
+	else:
+		var price: int = Game.DRIVER_PRICE[key]
+		confirm = UI.button("UNLOCK  %d COINS" % price, 26)
+		confirm.disabled = Game.profile.coins < price
+		confirm.pressed.connect(func():
+			if Game.buy_driver(key):
+				Sfx.play("select")
+				_select(mode))
+	confirm.custom_minimum_size = Vector2(300, 0)
 	bar2.add_child(confirm)
 	confirm.grab_focus()
 	var hint := UI.label("◀ ▶  or  A / D  to browse", 18, Color(0.7, 0.7, 0.7))
@@ -499,13 +660,16 @@ func _battle_setup() -> void:
 	var first: Button
 	for i in Data.ARENA_ORDER.size():
 		var k: String = Data.ARENA_ORDER[i]
-		var b := UI.button(Data.LEVELS[k].name, 22)
-		b.custom_minimum_size = Vector2(300, 54)
+		var ns := int(Game.profile.stars.get(k, 0))
+		var b := UI.button(Data.LEVELS[k].name + "\n" + "★".repeat(ns) + "☆".repeat(3 - ns), 20)
+		b.custom_minimum_size = Vector2(300, 70)
 		if i == b_level:
 			b.add_theme_stylebox_override("normal", UI.panel_style(Color(0.5, 0.15, 0.03, 0.95), Color(1, 0.7, 0.2), 3))
 			first = b
 		b.pressed.connect(func(): b_level = i; Sfx.play("click"); _battle_setup())
 		grid.add_child(b)
+	var bk: String = Data.ARENA_ORDER[b_level]
+	v.add_child(UI.label("★ Win    ★ Don't lose a life    ★ Get a triple kill or wreck 6 cars        BEST SCORE: %d" % int(Game.profile.best.get(bk, 0)), 19, Color(1, 0.85, 0.4), true))
 	var fl := UI.label(Data.LEVELS[Data.ARENA_ORDER[b_level]].flavor, 18, Color(0.8, 0.75, 0.7))
 	fl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	fl.custom_minimum_size = Vector2(900, 0)
@@ -761,9 +925,10 @@ func _on_match_finished(result: String, stats: Dictionary) -> void:
 	var head := UI.label("VICTORY" if win else "WRECKED", 120, Color(1, 0.6, 0.1) if win else Color(0.9, 0.15, 0.1), true, 14)
 	head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(head)
-	var st := UI.label("KILLS: %d      TIME: %d:%02d      ARMOR LEFT: %d%%" % [stats.kills, int(stats.time) / 60, int(stats.time) % 60, int(stats.hp * 100)], 26, Color(0.9, 0.88, 0.85), true)
+	var st := UI.label("KILLS: %d      BEST STREAK: %d      TIME: %d:%02d      DAMAGE: %d" % [stats.kills, stats.best_streak, int(stats.time) / 60, int(stats.time) % 60, int(stats.dmg)], 26, Color(0.9, 0.88, 0.85), true)
 	st.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(st)
+	_results_rewards(v, Game.record_match(_last_setup[0], win, stats), win)
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 14)
@@ -806,6 +971,66 @@ func _on_match_finished(result: String, stats: Dictionary) -> void:
 		q.pressed.connect(_title)
 		row.add_child(q)
 		b.grab_focus()
+
+func _results_rewards(v: VBoxContainer, r: Dictionary, win: bool) -> void:
+	var stars := UI.label("★".repeat(r.stars) + "☆".repeat(3 - r.stars), 90, Color(1, 0.8, 0.15), true, 10)
+	stars.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	stars.pivot_offset = Vector2(800, 50)
+	v.add_child(stars)
+	stars.scale = Vector2(0.3, 0.3)
+	stars.create_tween().tween_property(stars, "scale", Vector2.ONE, 0.5).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	var why := UI.label("★ Win    ★ Don't lose a life    ★ Triple kill or wreck 6 cars" + ("    NEW STARS!" if r.stars > r.old_stars else ""), 19, Color(1, 0.85, 0.5))
+	why.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(why)
+	var sc := UI.label("SCORE %d%s" % [r.score, "   NEW BEST!" if r.best else ""], 44, Color(1, 1, 1), true, 6)
+	sc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(sc)
+	var coins := UI.label("+%d COINS%s      +%d XP" % [r.coins, ("  (incl. %d star bonus)" % r.star_bonus) if r.star_bonus > 0 else "", r.xp], 30, Color(1, 0.85, 0.2), true, 4)
+	coins.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(coins)
+	var bar := UI.bar(Color(0.3, 0.7, 1.0), 600, 16)
+	bar.value = 0.0
+	var bc := CenterContainer.new()
+	bc.add_child(bar)
+	v.add_child(bc)
+	bar.create_tween().tween_property(bar, "value", float(Game.profile.xp) / Game.xp_for(Game.profile.level) * 100.0, 1.0).set_delay(0.4)
+	var lv := UI.label("LEVEL %d" % Game.profile.level + ("   LEVEL UP!  +250 COINS" if r.levels > 0 else ""), 26, Color(0.5, 0.8, 1.0) if r.levels == 0 else Color(0.4, 1, 0.5), true, 4)
+	lv.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(lv)
+	for c in r.done:
+		var l := UI.label("CHALLENGE DONE: %s   +%d COINS" % [c.text, c.reward], 24, Color(0.5, 1, 0.55), true, 4)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		v.add_child(l)
+	var tip := _next_goal_tip()
+	if tip != "":
+		var t := UI.label(tip, 20, Color(0.8, 0.78, 0.75))
+		t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		v.add_child(t)
+	Sfx.play("pickup")
+
+## One line pointing at the nearest thing the player can buy or chase next.
+func _next_goal_tip() -> String:
+	var coins: int = Game.profile.coins
+	var best := ""
+	var gap := 1 << 30
+	for u in Game.UPGRADES:
+		var l := Game.upg(u[0])
+		if l < Game.UPG_MAX:
+			var need: int = Game.UPG_COST[l] - coins
+			if need <= 0:
+				return "You can afford %s level %d in the GARAGE now!" % [u[1], l + 1]
+			if need < gap:
+				gap = need
+				best = "%d more coins for %s level %d." % [need, u[1], l + 1]
+	for k in Game.DRIVER_PRICE:
+		if not Game.owns(k):
+			var need: int = Game.DRIVER_PRICE[k] - coins
+			if need <= 0:
+				return "You can unlock %s in the GARAGE now!" % Data.DRIVERS[k].car
+			if need < gap:
+				gap = need
+				best = "%d more coins to unlock %s." % [need, Data.DRIVERS[k].car]
+	return best
 
 func _ending() -> void:
 	var d: Dictionary = Data.DRIVERS[Game.driver]

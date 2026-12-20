@@ -51,6 +51,9 @@ var wave_t := -1.0
 var _model_cache: Array = []
 var lives := 2               # extra lives: a wrecked player respawns while any remain
 var _respawn_t := -1.0
+## Player's match stats, scored on the results screen and fed into challenges.
+var st := {"kills": 0, "best_streak": 0, "doubles": 0, "dmg": 0.0, "missiles": 0, "specials": 0, "pickups": 0, "score": 0, "lives_lost": 0}
+var mult := 1.0
 
 func setup(lvl: String, player_key: String, foe_keys: Array, boss_key := "") -> void:
 	current = self
@@ -167,7 +170,9 @@ func _prewarm() -> void:
 
 func _spawn(k: String, is_player: bool, pos: Vector3, hp_mul: float, head = null) -> Car:
 	var c := Car.new()
-	c.setup(k, is_player, hp_mul)
+	c.setup(k, is_player, hp_mul * (Game.armor_mul() if is_player else 1.0))
+	if is_player:
+		c.spd_up = Game.engine_mul()
 	var h: float = atan2(-pos.x, -pos.z) if head == null else head
 	add_child(c)
 	c.global_transform = Transform3D(Basis(Vector3.UP, h), pos + Vector3(0, 1.6 if not c.is_boss else 2.5, 0))
@@ -204,7 +209,9 @@ func _process(dt: float) -> void:
 		if state_t > 3.2 and result != "":
 			var r := result
 			result = ""
-			finished.emit(r, {"kills": player.kills, "time": match_time, "hp": player.hp / player.max_hp})
+			var out := st.duplicate()
+			out.merge({"time": match_time, "hp": player.hp / player.max_hp})
+			finished.emit(r, out)
 	arena.tick(dt, cam.global_position)
 	_update_camera(dt)
 	hud.tick(dt)
@@ -232,6 +239,8 @@ func _physics_process(dt: float) -> void:
 	_update_fires(dt)
 	_update_pickups()
 	streak_t -= dt
+	if streak_t <= 0.0 and mult > 1.0:
+		mult = 1.0
 	combo_t -= dt
 	if combo_t <= 0.0:
 		combo_buf = ""
@@ -408,6 +417,8 @@ func _fire_mg(c: Car) -> void:
 		dir.y = clampf(dir.y, -0.1, 0.1)
 		dir = dir.normalized()
 	var dmg := 4.2 if not c.is_boss else 2.4
+	if c.is_player:
+		dmg *= Game.gun_mul()
 	if c.is_player and muzzle_light:
 		muzzle_light.light_energy = 4.0
 		shake(0.08)
@@ -526,6 +537,8 @@ func use_selected(c: Car) -> void:
 		return
 	if w == "special":
 		if c.sig.n >= 1:
+			if c.is_player:
+				st.specials += 1
 			c.sig.n -= 1
 			signature(c)
 			c.sp_cd = 0.8
@@ -534,6 +547,8 @@ func use_selected(c: Car) -> void:
 		c.cycle_weapon(1)
 		return
 	c.weapons[w] -= 1
+	if c.is_player and w in ["homing", "fire", "power"]:
+		st.missiles += 1
 	c.sp_cd = 0.35
 	var f := c.forward()
 	var sp := c.special_point() if w != "mines" else c.global_position
@@ -1097,6 +1112,8 @@ func _give(c: Car, type: String) -> bool:
 				took = true
 				if c.is_player:
 					hud.toast(w.name.to_lower().capitalize() + " loaded  (" + str(c.weapons[type]) + ")")
+	if took and c.is_player:
+		st.pickups += 1
 	if took:
 		Sfx.play("pickup", c.global_position, 0.0 if c.is_player else -8.0)
 		fx.flash(c.center(), Color(0.6, 1.0, 0.6), 4.0, 10.0)
@@ -1152,6 +1169,14 @@ func on_car_died(c: Car, killer) -> void:
 		streak_t = 5.0
 		var words := ["", "WRECKED " + c.display_name(), "DOUBLE KILL!", "TRIPLE KILL!", "RAMPAGE!", "UNSTOPPABLE!"]
 		hud.big(words[mini(streak, words.size() - 1)], 1.4)
+		# score: every kill in a streak counts for more
+		st.kills += 1
+		st.best_streak = maxi(st.best_streak, streak)
+		if streak == 2:
+			st.doubles += 1
+		mult = minf(1.0 + 0.5 * (streak - 1), 3.0)
+		var pts := int((300 if c.is_boss else 100) * mult)
+		add_score(pts, "x%s" % str(mult).trim_suffix(".0") if mult > 1.0 else "")
 		hitstop(0.12)
 		shake(1.0)
 		player.sig.n = mini(player.sig.n + 1, player.sig.max)
@@ -1274,6 +1299,7 @@ func _respawn_player() -> void:
 			best_d = dmin
 			best = sp
 			best_h = arena.spawn_heads[i]
+	st.lives_lost += 1
 	player = _spawn(old.key, true, best, 1.25, best_h)
 	player.weapons = old.weapons.duplicate()
 	player.sig.n = old.sig.n
@@ -1296,7 +1322,13 @@ func hitstop(dur: float) -> void:
 func drift_reward(c: Car, t: float) -> void:
 	hud.toast("DRIFT  +TURBO" if t < 2.5 else "MEGA DRIFT  +TURBO")
 
+func add_score(pts: int, tag := "") -> void:
+	st.score += pts
+	hud.score_pop(pts, tag)
+
 func player_hit_enemy(target: Car, amount: float, kind: String) -> void:
+	st.dmg += amount
+	st.score += int(amount)
 	hud.hit_marker(kind != "mg" and kind != "burn" and kind != "fire")
 	_dmg_acc[target] = _dmg_acc.get(target, 0.0) + amount
 	if amount >= 8.0 or _dmg_acc[target] >= 12.0:

@@ -82,6 +82,7 @@ var skid_snd: AudioStreamPlayer3D
 var head_lights: Array[SpotLight3D] = []
 var _engine_n := 1
 var _base_grip := 3.5
+var spd_up := 1.0        # garage engine upgrade (player only)
 
 func setup(k: String, player: bool, hp_mul := 1.0) -> void:
 	key = k
@@ -374,10 +375,10 @@ func _physics_process(dt: float) -> void:
 	var zone_mul := 1.0
 	if zone_t == "cold":
 		zone_mul = 0.5
-	var max_spd: float = def.max_speed * SPEED_MUL * (1.5 if boosting else 1.0) * zone_mul
+	var max_spd: float = def.max_speed * SPEED_MUL * spd_up * (1.5 if boosting else 1.0) * zone_mul
 	if is_boss and boss_state.get("phase", 1) == 2:
 		max_spd *= 1.15
-	var accel: float = def.engine * ACCEL_MUL
+	var accel: float = def.engine * ACCEL_MUL * spd_up
 	var ef := 0.0
 	var brake_force := 0.0
 	if throttle > 0.05:
@@ -505,7 +506,7 @@ func _tick_status(dt: float) -> void:
 	energy = minf(100.0, energy + 6.0 * dt)
 	if sig.n < sig.max:
 		sig.t += dt
-		if sig.t >= 16.0:
+		if sig.t >= 16.0 * (Game.special_mul() if is_player else 1.0):
 			sig.t = 0.0
 			sig.n += 1
 	if burn > 0.0:
