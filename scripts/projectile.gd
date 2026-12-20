@@ -13,6 +13,11 @@ var bounces := 0
 var trail_fx: GPUParticles3D
 var _speed := 50.0
 var _arm := 0.08
+var _flame: MeshInstance3D
+var _body: Node3D
+var _t := 0.0
+var _wobble := 0.0
+var trail2: GPUParticles3D
 
 static var _mesh_cache := {}
 
@@ -53,17 +58,84 @@ func _build_visual() -> void:
 	elif kind == "shell":
 		MK.add(body, MK.sphere(0.4, 10), MK.glow(col, 6.0), Vector3.ZERO, Vector3.ZERO, Vector3(1, 1, 2.5))
 	else:
-		# missile
-		var bm := MK.metal(Color(0.75, 0.75, 0.72), 0.35)
-		MK.add(body, MK.cyl(0.14 * s, 0.14 * s, 1.1 * s, 10), bm, Vector3.ZERO, Vector3(PI / 2, 0, 0))
-		MK.add(body, MK.cyl(0.0, 0.14 * s, 0.35 * s, 10), MK.paint(col), Vector3(0, 0, 0.72 * s), Vector3(PI / 2, 0, 0))
-		for i in 4:
-			MK.add(body, MK.box(Vector3(0.02, 0.32 * s, 0.25 * s)), MK.paint(col.darkened(0.3)), Vector3(0, 0, -0.45 * s), Vector3(0, 0, i * PI / 2))
-		MK.add(body, MK.sphere(0.22 * s, 8), MK.glow(Color(1, 0.8, 0.4), 12.0), Vector3(0, 0, -0.62 * s))
+		_missile(body, col, s)
+		return
 	trail_fx = FX.trail(col, s)
 	trail_fx.emitting = true
 	add_child(trail_fx)
 	trail_fx.position = Vector3(0, 0, -0.7 * s)
+
+## Three missile families that read differently at a glance:
+##   homing (and boss missiles): slim white dart, red fins, long white smoke, weaving flight
+##   fire (and Hellfire): stubby glowing rocket wrapped in flame, no smoke, dead straight
+##   power: fat yellow-and-black warhead, huge booster flame, thick dark smoke
+func _missile(body: Node3D, col: Color, s: float) -> void:
+	_body = body
+	var fam := "white"
+	if kind in ["fire", "hell"]:
+		fam = "fire"
+	elif kind == "power":
+		fam = "heavy"
+	var tail_z := -0.62 * s
+	match fam:
+		"white":
+			var bm := MK.paint(Color(0.92, 0.92, 0.9))
+			MK.add(body, MK.cyl(0.11 * s, 0.11 * s, 1.3 * s, 10), bm, Vector3.ZERO, Vector3(PI / 2, 0, 0))
+			MK.add(body, MK.cyl(0.0, 0.11 * s, 0.4 * s, 10), MK.paint(col), Vector3(0, 0, 0.85 * s), Vector3(PI / 2, 0, 0))
+			MK.add(body, MK.cyl(0.115 * s, 0.115 * s, 0.08 * s, 10), MK.paint(col), Vector3(0, 0, 0.3 * s), Vector3(PI / 2, 0, 0))
+			for i in 4:
+				MK.add(body, MK.box(Vector3(0.02, 0.36 * s, 0.3 * s)), MK.paint(col), Vector3(0, 0, -0.5 * s), Vector3(0, 0, i * PI / 2 + PI / 4))
+				MK.add(body, MK.box(Vector3(0.015, 0.2 * s, 0.12 * s)), MK.paint(col.darkened(0.2)), Vector3(0, 0, 0.45 * s), Vector3(0, 0, i * PI / 2 + PI / 4))
+			tail_z = -0.7 * s
+			_wobble = 1.0
+		"fire":
+			MK.add(body, MK.cyl(0.17 * s, 0.17 * s, 0.8 * s, 10), MK.paint(Color(0.25, 0.08, 0.05)), Vector3.ZERO, Vector3(PI / 2, 0, 0))
+			MK.add(body, MK.sphere(0.2 * s, 10), MK.glow(col, 6.0), Vector3(0, 0, 0.42 * s), Vector3.ZERO, Vector3(1, 1, 1.6))
+			MK.add(body, MK.sphere(0.45 * s, 10), MK.additive(col, 1.6, FX.tex_soft()), Vector3(0, 0, 0.2 * s), Vector3.ZERO, Vector3(1, 1, 2.0), false)
+			for i in 3:
+				MK.add(body, MK.box(Vector3(0.02, 0.28 * s, 0.22 * s)), MK.paint(col), Vector3(0, 0, -0.35 * s), Vector3(0, 0, i * TAU / 3))
+			tail_z = -0.45 * s
+		"heavy":
+			MK.add(body, MK.cyl(0.2 * s, 0.2 * s, 1.2 * s, 12), MK.paint(Color(0.12, 0.12, 0.13)), Vector3.ZERO, Vector3(PI / 2, 0, 0))
+			for k in 3:
+				MK.add(body, MK.cyl(0.205 * s, 0.205 * s, 0.12 * s, 12), MK.paint(col), Vector3(0, 0, (-0.3 + k * 0.3) * s), Vector3(PI / 2, 0, 0))
+			MK.add(body, MK.cyl(0.0, 0.2 * s, 0.5 * s, 12), MK.paint(col), Vector3(0, 0, 0.85 * s), Vector3(PI / 2, 0, 0))
+			MK.add(body, MK.sphere(0.06 * s, 8), MK.glow(Color(1, 0.1, 0.05), 10.0), Vector3(0, 0, 1.12 * s))
+			for i in 4:
+				MK.add(body, MK.box(Vector3(0.03, 0.55 * s, 0.4 * s)), MK.paint(Color(0.12, 0.12, 0.13)), Vector3(0, 0, -0.5 * s), Vector3(0, 0, i * PI / 2))
+			tail_z = -0.65 * s
+	# exhaust: a bright core and a flickering additive flame cone
+	MK.add(body, MK.sphere(0.12 * s, 8), MK.glow(Color(1, 0.9, 0.6), 14.0), Vector3(0, 0, tail_z))
+	_flame = MeshInstance3D.new()
+	_flame.mesh = MK.cyl(0.0, 0.14 * s * (1.8 if fam == "heavy" else 1.0), 1.0 * s, 10)
+	_flame.material_override = MK.additive(Color(1.0, 0.6, 0.2) if fam != "white" else Color(1.0, 0.8, 0.5), 3.0, FX.tex_soft())
+	_flame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_flame.rotation = Vector3(-PI / 2, 0, 0)
+	_flame.position = Vector3(0, 0, tail_z - 0.5 * s)
+	body.add_child(_flame)
+	trail_fx = FX.missile_trail(fam, s)
+	trail_fx.emitting = true
+	add_child(trail_fx)
+	trail_fx.position = Vector3(0, 0, tail_z - 0.2 * s)
+	if fam == "heavy":
+		trail2 = FX.missile_trail("fire", s * 1.3)
+		trail2.emitting = true
+		add_child(trail2)
+		trail2.position = Vector3(0, 0, tail_z - 0.1 * s)
+	if MatchScene.current:
+		MatchScene.current.fx.flash(position, Color(1, 0.7, 0.3), 4.0 if fam != "heavy" else 9.0, 8.0)
+
+func _process(dt: float) -> void:
+	if _body == null:
+		return
+	_t += dt
+	# spin about the flight axis, flame flicker, and a weave for homing darts
+	_body.rotation.z += dt * (9.0 if _wobble > 0.0 else 4.0)
+	if _flame:
+		var f := 0.75 + 0.5 * absf(sin(_t * 47.0)) + randf() * 0.2
+		_flame.scale = Vector3(1.0, f, 1.0)
+	if _wobble > 0.0:
+		_body.position = Vector3(sin(_t * 11.0) * 0.18, cos(_t * 9.0) * 0.12, 0)
 
 func _physics_process(dt: float) -> void:
 	var M = MatchScene.current
@@ -135,5 +207,7 @@ func _detonate(pos: Vector3, direct: Car, collider = null) -> void:
 		M.fx.add_child(t)
 		t.global_position = gp
 		t.emitting = false
-		get_tree().create_timer(1.6, false).timeout.connect(t.queue_free)
+		get_tree().create_timer(2.8, false).timeout.connect(t.queue_free)
+	if trail2:
+		trail2.queue_free()
 	queue_free()

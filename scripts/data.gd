@@ -95,7 +95,7 @@ const PROJ := {
 	"power": {"spd": 36.0, "max": 54.0, "turn": 0.8, "dmg": 60.0, "splash": 20.0, "life": 5.0, "home": true, "size": 1.8, "col": Color("ffd000")},
 	"hell": {"spd": 84.0, "max": 98.0, "turn": 0.5, "dmg": 30.0, "splash": 7.0, "life": 2.5, "home": true, "burn": 4.0, "size": 1.0, "col": Color("ff4010")},
 	"drone": {"spd": 42.0, "max": 58.0, "turn": 4.5, "dmg": 10.0, "splash": 3.0, "life": 4.5, "home": true, "size": 0.55, "col": Color("b06cff")},
-	"ice": {"spd": 68.0, "max": 78.0, "turn": 2.6, "dmg": 8.0, "splash": 0.0, "life": 3.0, "home": true, "freeze": 3.5, "size": 0.8, "col": Color("80e0ff")},
+	"ice": {"spd": 68.0, "max": 78.0, "turn": 2.6, "dmg": 8.0, "splash": 0.0, "life": 3.0, "home": true, "freeze": 2.0, "size": 0.8, "col": Color("80e0ff")},
 	"bossmis": {"spd": 42.0, "max": 62.0, "turn": 2.2, "dmg": 12.0, "splash": 7.0, "life": 5.0, "home": true, "size": 1.1, "col": Color("ffb030")},
 	"shell": {"spd": 95.0, "max": 95.0, "turn": 0.0, "dmg": 24.0, "splash": 9.0, "life": 2.0, "home": false, "size": 1.3, "col": Color("ff7a30")},
 }
@@ -109,9 +109,11 @@ const COMBOS := [
 ]
 
 const DIFF := {
-	"easy": {"dmg": 0.4, "aim": 0.09, "hp": 0.85, "boss": 0.8, "react": 1.6},
-	"normal": {"dmg": 0.6, "aim": 0.06, "hp": 1.0, "boss": 1.0, "react": 1.0},
-	"hard": {"dmg": 0.85, "aim": 0.035, "hp": 1.15, "boss": 1.2, "react": 0.7},
+	# dmg: damage the player takes from enemies; hp: enemy armour; wcd: enemy weapon cooldown;
+	# gang: how many enemies may hunt the player at once
+	"easy": {"dmg": 0.25, "aim": 0.14, "hp": 0.7, "boss": 0.7, "react": 1.8, "wcd": 2.4, "gang": 1},
+	"normal": {"dmg": 0.38, "aim": 0.1, "hp": 0.8, "boss": 0.85, "react": 1.35, "wcd": 1.7, "gang": 2},
+	"hard": {"dmg": 0.65, "aim": 0.05, "hp": 1.0, "boss": 1.05, "react": 0.9, "wcd": 1.0, "gang": 3},
 }
 
 # Arena layouts. obstacles in metres; zone types: lava, ice, cold, shock

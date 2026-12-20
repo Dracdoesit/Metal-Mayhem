@@ -35,6 +35,9 @@ func _ready() -> void:
 		_title()
 		if str(args.menu) == "select":
 			_select("tour")
+		elif str(args.menu) == "keys":
+			_ensure_showroom()
+			_remap()
 	else:
 		_title()
 	if args.has("shot"):
@@ -115,6 +118,16 @@ func _auto_shots() -> void:
 			if match_node:
 				for c in match_node.cars:
 					c.freeze(6.0))
+	if args.has("missiletest"):
+		# test hook: the player fires one of each missile family in quick succession
+		for k in 3:
+			get_tree().create_timer(8.0 + k * 0.3, true, false, true).timeout.connect(func():
+				if match_node and match_node.player:
+					var pl = match_node.player
+					var w: String = ["homing", "fire", "power"][k]
+					pl.weapons[w] = 3
+					pl.sel = w
+					match_node.use_selected(pl))
 	var spec: PackedStringArray = str(args.shot).split(",")
 	var t0 := 0.0
 	for s in spec:
@@ -371,6 +384,76 @@ func _select(mode: String) -> void:
 	screen.add_child(hint)
 	screen.set_meta("browse", true)
 
+# ---------------------------------------------------------------- controls screen
+var _cap_action := ""
+var _cap_slot := 0
+
+func _remap() -> void:
+	_clear()
+	var c := CenterContainer.new()
+	UI.full(c)
+	screen.add_child(c)
+	var p := UI.panel(Color(0.04, 0.03, 0.03, 0.92))
+	c.add_child(p)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	p.add_child(v)
+	v.add_child(UI.label("CONTROLS", 52, Color(1, 0.55, 0.12), true, 8))
+	v.add_child(UI.label("Click a box, then press the key or mouse button you want. Esc cancels.", 18, Color(0.75, 0.75, 0.75)))
+	var first: Button = null
+	for r in Game.REMAP:
+		var a: String = r[0]
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 12)
+		var lb := UI.label(r[1], 22, Color(0.9, 0.9, 0.9), true)
+		lb.custom_minimum_size = Vector2(250, 0)
+		h.add_child(lb)
+		var cur := Game.binds_of(a)
+		for i in 2:
+			var waiting := _cap_action == a and _cap_slot == i
+			var b := UI.button("PRESS A KEY..." if waiting else Game.bind_name(cur[i]), 22)
+			b.custom_minimum_size = Vector2(230, 0)
+			var slot := i
+			b.pressed.connect(func():
+				Sfx.play("click")
+				_cap_action = a
+				_cap_slot = slot
+				_remap())
+			h.add_child(b)
+			if first == null:
+				first = b
+		v.add_child(h)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 16)
+	var rs := UI.button("RESET TO DEFAULTS", 24)
+	rs.pressed.connect(func(): Sfx.play("click"); Game.reset_binds(); _cap_action = ""; _remap())
+	row.add_child(rs)
+	row.add_child(_back_button(func(): _cap_action = ""; _settings()))
+	v.add_child(row)
+	if first and _cap_action == "":
+		first.grab_focus()
+
+func _input(e: InputEvent) -> void:
+	if _cap_action == "" or match_node != null:
+		return
+	var code := ""
+	if e is InputEventKey and e.pressed and not e.echo:
+		if e.physical_keycode == KEY_ESCAPE:
+			_cap_action = ""
+			get_viewport().set_input_as_handled()
+			_remap.call_deferred()
+			return
+		code = "k:" + str(e.physical_keycode)
+	elif e is InputEventMouseButton and e.pressed:
+		code = "m:" + str(e.button_index)
+	if code == "":
+		return
+	get_viewport().set_input_as_handled()
+	Game.set_bind(_cap_action, _cap_slot, code)
+	_cap_action = ""
+	Sfx.play("select")
+	_remap.call_deferred()
+
 func _unhandled_input(e: InputEvent) -> void:
 	if screen and screen.has_meta("browse") and match_node == null:
 		if e.is_action_pressed("steer_left"):
@@ -510,6 +593,9 @@ func _settings() -> void:
 			Game.save())
 		h.add_child(sl)
 		v.add_child(h)
+	var bk := UI.button("CONTROLS: CHANGE KEYS", 26)
+	bk.pressed.connect(func(): Sfx.play("click"); _remap())
+	v.add_child(bk)
 	v.add_child(UI.label("Graphics: HIGH for Apple Silicon Macs, MEDIUM or LOW for older Intel Macs.", 17, Color(0.7, 0.7, 0.7)))
 	var back := _back_button(_title)
 	v.add_child(back)
@@ -528,8 +614,14 @@ func _controls() -> void:
 	v.add_child(UI.label("CONTROLS", 56, Color(1, 0.55, 0.12), true, 8))
 	v.add_child(UI.label(Controls.TEXT, 21, Color(0.9, 0.88, 0.85)))
 	v.add_child(UI.label("Pick-ups glow on pads around each arena: missiles, napalm, mines, ricochet bombs,\nhealth wrenches and turbo. Your driver's special recharges over time and on every kill.", 19, Color(0.75, 0.72, 0.68)))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 16)
+	var ck := UI.button("CHANGE KEYS", 26)
+	ck.pressed.connect(func(): Sfx.play("click"); _remap())
+	row.add_child(ck)
 	var b := _back_button(_title)
-	v.add_child(b)
+	row.add_child(b)
+	v.add_child(row)
 	b.grab_focus()
 
 # ------------------------------------------------------------------ tournament

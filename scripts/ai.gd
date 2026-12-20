@@ -152,9 +152,9 @@ func think(dt: float, M) -> void:
 			if pick != "":
 				car.sel = pick
 				inp.special = true
-				sp_cd = randf_range(0.8, 1.8) * (1.6 if Game.settings.diff == "easy" else 1.0)
+				sp_cd = randf_range(1.0, 2.2) * D.wcd
 		# energy moves
-		if car.energy >= 35.0 and fa < 0.2 and d2 < 60.0 and los and randf() < 0.01:
+		if car.energy >= 35.0 and fa < 0.2 and d2 < 60.0 and los and randf() < 0.004 and Game.settings.diff != "easy":
 			M.combo(car, "freeze")
 		elif car.energy >= 50.0 and car.last_dmg_t < 1.0 and car.hp < car.max_hp * 0.5 and randf() < 0.05:
 			M.combo(car, "shield")
@@ -230,7 +230,7 @@ func _choose(M) -> void:
 			continue
 		var s := car.global_position.distance_to(c.global_position)
 		if c.is_player:
-			s *= player_bias if on_player < 2 or target == c else 4.0
+			s *= player_bias if on_player < int(Game.diff().gang) or target == c else 4.0
 		if c == car.last_attacker and car.last_dmg_t < 4.0:
 			s *= 0.25
 		if c.is_boss:

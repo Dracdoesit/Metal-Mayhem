@@ -45,8 +45,8 @@ var prev_vel := Vector3.ZERO
 var boosting := false
 var drift_t := 0.0
 var _ram_cd := {}
-const SPEED_MUL := 1.3
-const ACCEL_MUL := 1.6
+const SPEED_MUL := 1.1
+const ACCEL_MUL := 1.4
 const GRIP_MUL := 0.5     # car grip stat to tire friction coefficient
 const LAT_ASSIST := 1.2
 var drifting := false
@@ -586,6 +586,8 @@ func take_damage(amount: float, source, kind := "", flash := true) -> void:
 func freeze(t: float) -> void:
 	if dead or shield > 0.0:
 		return
+	if is_player:
+		t *= 0.7
 	if frozen <= 0.0:
 		frozen_max = t
 		ice_node.scale = Vector3.ONE * 0.4
@@ -620,7 +622,7 @@ func _update_ice() -> void:
 			var sgn := signf(inp.steer)
 			if sgn != 0.0 and sgn != _wiggle_sign:
 				_wiggle_sign = sgn
-				frozen = maxf(0.0, frozen - 0.14)
+				frozen = maxf(0.0, frozen - 0.25)
 				ice_node.rotation.y = randf_range(-0.04, 0.04)
 
 func heal(amount: float) -> void:

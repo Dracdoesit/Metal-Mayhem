@@ -154,6 +154,45 @@ static func pmat(kind: String) -> ParticleProcessMaterial:
 			m.color_ramp = gradient([Color(2.5, 1.6, 0.6, 0.9), Color(0.5, 0.45, 0.42, 0.55), Color(0.3, 0.3, 0.3, 0.0)], [0.0, 0.12, 1.0])
 			m.angle_min = -180.0
 			m.angle_max = 180.0
+		"trail_white":
+			# homing missile: long bright white smoke ribbon
+			m.direction = Vector3.UP
+			m.spread = 10.0
+			m.initial_velocity_min = 0.1
+			m.initial_velocity_max = 0.5
+			m.gravity = Vector3(0, 0.4, 0)
+			m.scale_min = 0.5
+			m.scale_max = 0.8
+			m.scale_curve = curve([Vector2(0, 0.35), Vector2(0.3, 1.0), Vector2(1, 2.6)])
+			m.color_ramp = gradient([Color(3.0, 2.2, 1.2, 1.0), Color(0.95, 0.95, 0.95, 0.75), Color(0.8, 0.8, 0.82, 0.0)], [0.0, 0.06, 1.0])
+			m.angle_min = -180.0
+			m.angle_max = 180.0
+		"trail_fire":
+			# fire missile: short, hot, flickering flame tail
+			m.direction = Vector3.UP
+			m.spread = 30.0
+			m.initial_velocity_min = 0.5
+			m.initial_velocity_max = 2.0
+			m.gravity = Vector3(0, 2.0, 0)
+			m.scale_min = 0.6
+			m.scale_max = 1.1
+			m.scale_curve = curve([Vector2(0, 1.0), Vector2(1, 0.1)])
+			m.color_ramp = gradient([Color(3.0, 2.4, 1.0, 1.0), Color(2.6, 0.9, 0.15, 0.9), Color(0.6, 0.1, 0.02, 0.0)], [0.0, 0.3, 1.0])
+			m.angle_min = -180.0
+			m.angle_max = 180.0
+		"trail_heavy":
+			# power missile: thick dark rolling smoke
+			m.direction = Vector3.UP
+			m.spread = 35.0
+			m.initial_velocity_min = 0.5
+			m.initial_velocity_max = 2.0
+			m.gravity = Vector3(0, 1.2, 0)
+			m.scale_min = 0.9
+			m.scale_max = 1.4
+			m.scale_curve = curve([Vector2(0, 0.5), Vector2(1, 3.2)])
+			m.color_ramp = gradient([Color(3.0, 2.0, 0.6, 1.0), Color(0.35, 0.32, 0.3, 0.85), Color(0.18, 0.17, 0.17, 0.0)], [0.0, 0.1, 1.0])
+			m.angle_min = -180.0
+			m.angle_max = 180.0
 		"damage_smoke":
 			m.direction = Vector3.UP
 			m.spread = 15.0
@@ -408,6 +447,20 @@ func ice_shatter(pos: Vector3) -> void:
 static func trail(color := Color(1, 0.6, 0.2), size := 1.0) -> GPUParticles3D:
 	var p := particles("smoke_trail", 24, 1.4, "mix", tex_puff(), 0.9 * size)
 	p.local_coords = false
+	return p
+
+## kind: "white" (homing), "fire" (fire missile), "heavy" (power missile)
+static func missile_trail(kind: String, size := 1.0) -> GPUParticles3D:
+	var p: GPUParticles3D
+	match kind:
+		"white":
+			p = particles("trail_white", 180, 1.8, "mix", tex_puff(), 1.1 * size)
+		"fire":
+			p = particles("trail_fire", 90, 0.4, "add", tex_puff(), 1.2 * size)
+		_:
+			p = particles("trail_heavy", 140, 2.4, "mix", tex_puff(), 1.5 * size)
+	p.local_coords = false
+	p.visibility_aabb = AABB(Vector3(-120, -20, -120), Vector3(240, 60, 240))
 	return p
 
 static func damage_smoke() -> GPUParticles3D:

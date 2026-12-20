@@ -924,7 +924,7 @@ func _cryo_pulse(c: Car) -> void:
 		var d := o.global_position - c.global_position
 		if d.length() > 38.0 or f.angle_to(Vector3(d.x, 0, d.z)) > 0.6:
 			continue
-		o.freeze(1.2 if o.is_boss else 3.0)
+		o.freeze(1.0 if o.is_boss else 1.8)
 		o.take_damage(12.0, c, "ice")
 	c.heal(25.0)
 	Sfx.play("freeze", c.global_position, 3.0)
