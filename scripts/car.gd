@@ -1,0 +1,667 @@
+class_name Car
+extends VehicleBody3D
+## A combat vehicle built on Godot's VehicleBody3D, with arcade assists layered on top:
+## lateral grip, handbrake drifting, turbo, air control, self-righting, ramming damage.
+
+signal died(car: Car, killer)
+
+var key := ""
+var def: Dictionary
+var is_player := false
+var is_boss := false
+var minion := false
+var hp := 100.0
+var max_hp := 100.0
+var boost := 100.0
+var energy := 100.0
+var sig := {"n": 1, "max": 2, "t": 0.0}
+var weapons := {"homing": 2, "fire": 2, "power": 0, "napalm": 0, "mines": 0, "ricochet": 0}
+var sel := "special"
+var inp := {"throttle": 0.0, "steer": 0.0, "handbrake": false, "boost": false, "fire": false, "special": false}
+var dead := false
+var kills := 0
+# status
+var frozen := 0.0
+var burn := 0.0
+var burn_by = null
+var stun := 0.0
+var cloak := 0.0
+var shield := 0.0
+var flame_t := 0.0
+var slam := false
+var hit_flash := 0.0
+var last_dmg_t := 9.0
+var last_attacker = null
+var mg_cd := 0.0
+var sp_cd := 0.0
+var mg_side := 1
+var zone_t := ""
+var zone_hit_cd := 0.0
+var air_t := 0.0
+var flip_t := 0.0
+var prev_vel := Vector3.ZERO
+var boosting := false
+var drift_t := 0.0
+var _ram_cd := {}
+const SPEED_MUL := 1.3
+const ACCEL_MUL := 1.6
+var drifting := false
+var grounded := true
+var ai = null
+var boss_state := {}
+
+var build: Dictionary
+var body_node: Node3D
+var wheel_nodes: Array[VehicleWheel3D] = []
+var front_wheels: Array[VehicleWheel3D] = []
+var rear_wheels: Array[VehicleWheel3D] = []
+var meshes: Array[GeometryInstance3D] = []
+var smoke_fx: GPUParticles3D
+var fire_fx: GPUParticles3D
+var flame_fx: GPUParticles3D
+var boost_fx: Array[GPUParticles3D] = []
+var dust_fx: GPUParticles3D
+var shield_mesh: MeshInstance3D
+var ice_mesh: MeshInstance3D
+var engine_snd: AudioStreamPlayer3D
+var skid_snd: AudioStreamPlayer3D
+var head_lights: Array[SpotLight3D] = []
+var _engine_n := 1
+var _base_grip := 3.5
+
+func setup(k: String, player: bool, hp_mul := 1.0) -> void:
+	key = k
+	def = Data.car_def(k)
+	is_player = player
+	is_boss = def.get("boss", false)
+	max_hp = def.hp * hp_mul
+	hp = max_hp
+	mass = def.mass
+	_base_grip = def.grip
+	collision_layer = 2
+	collision_mask = 1 | 2 | 4
+	contact_monitor = true
+	max_contacts_reported = 6
+	continuous_cd = true
+	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
+	angular_damp = 1.2
+	linear_damp = 0.05
+	can_sleep = false
+	add_to_group("cars")
+	build = CarModels.build(def.style, def)
+	body_node = build.root
+	add_child(body_node)
+	# collision shape fitted to the visual body
+	var aabb := AABB()
+	var first := true
+	for mi in _all_meshes(body_node):
+		var a: AABB = mi.get_aabb()
+		var t: Transform3D = body_node.transform.affine_inverse() * mi.global_transform if mi.is_inside_tree() else _rel_xform(mi)
+		var ta := t * a
+		if first:
+			aabb = ta
+			first = false
+		else:
+			aabb = aabb.merge(ta)
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	var sz := aabb.size
+	var bottom := aabb.position.y + 0.1
+	if def.style == "monster":
+		bottom = 0.9
+	if def.style == "buggy":
+		sz.y = minf(sz.y, 1.6)
+	bs.size = Vector3(sz.x * 0.94, maxf(0.6, aabb.end.y - bottom) * 0.92, sz.z * 0.96)
+	cs.shape = bs
+	cs.position = Vector3(aabb.get_center().x, bottom + bs.size.y / 2.0, aabb.get_center().z)
+	add_child(cs)
+	center_of_mass = Vector3(0, bottom - 0.45, 0)
+	# wheels
+	var n_drive := 0
+	for w in build.wheels:
+		var vw := VehicleWheel3D.new()
+		var rest := 0.5 if def.style != "monster" else 0.75
+		vw.position = w.pos + Vector3(0, rest * 0.75, 0)
+		vw.wheel_radius = w.r
+		vw.wheel_rest_length = rest
+		vw.suspension_travel = rest * 0.9
+		vw.suspension_stiffness = 55.0 if not is_boss else 70.0
+		vw.damping_compression = 2.8
+		vw.damping_relaxation = 3.4
+		vw.suspension_max_force = mass * 24.0 * 4.0 / build.wheels.size()
+		vw.wheel_friction_slip = _base_grip
+		vw.wheel_roll_influence = 0.05
+		vw.use_as_steering = w.front
+		vw.use_as_traction = true
+		n_drive += 1
+		if w.style != "hidden":
+			var wm := CarModels.wheel_mesh(w.r, w.w, w.style)
+			if w.pos.x < 0:
+				wm.rotation.y = PI
+			vw.add_child(wm)
+		add_child(vw)
+		wheel_nodes.append(vw)
+		if w.front:
+			front_wheels.append(vw)
+		else:
+			rear_wheels.append(vw)
+	_engine_n = maxi(1, n_drive)
+	for mi in _all_meshes(self):
+		meshes.append(mi)
+	# effects
+	smoke_fx = FX.damage_smoke()
+	smoke_fx.emitting = false
+	smoke_fx.position = Vector3(0, 1.5, 1.0)
+	add_child(smoke_fx)
+	fire_fx = FX.flames(1.0 if not is_boss else 2.0)
+	fire_fx.emitting = false
+	fire_fx.position = Vector3(0, 1.2, 0.5)
+	add_child(fire_fx)
+	for e in build.exhaust:
+		var b := FX.boost_flame()
+		b.position = e
+		b.emitting = false
+		add_child(b)
+		boost_fx.append(b)
+	dust_fx = FX.dust()
+	dust_fx.emitting = false
+	dust_fx.position = Vector3(0, 0.0, -1.5)
+	add_child(dust_fx)
+	var sr: float = maxf(sz.x, sz.z) * 0.62
+	shield_mesh = MeshInstance3D.new()
+	shield_mesh.mesh = MK.sphere(1.0, 24)
+	shield_mesh.scale = Vector3(sz.x * 0.75, sz.y * 0.9, sz.z * 0.62)
+	shield_mesh.position = aabb.get_center()
+	var shm := StandardMaterial3D.new()
+	shm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	shm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	shm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	shm.albedo_color = Color(0.3, 0.7, 1.6, 0.35)
+	shm.rim_enabled = true
+	shield_mesh.material_override = shm
+	shield_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	shield_mesh.visible = false
+	add_child(shield_mesh)
+	ice_mesh = MeshInstance3D.new()
+	ice_mesh.mesh = MK.bevel_box(Vector3(sz.x * 1.1, sz.y * 1.05, sz.z * 1.05), 0.4)
+	ice_mesh.position = aabb.get_center()
+	var im := StandardMaterial3D.new()
+	im.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	im.albedo_color = Color(0.7, 0.9, 1.0, 0.45)
+	im.roughness = 0.05
+	im.metallic = 0.3
+	im.emission_enabled = true
+	im.emission = Color(0.2, 0.5, 0.8)
+	im.emission_energy_multiplier = 0.6
+	ice_mesh.material_override = im
+	ice_mesh.visible = false
+	add_child(ice_mesh)
+	if def.style == "inferno" or def.style == "tanker" or def.style == "warden":
+		flame_fx = FX.flamethrower()
+		flame_fx.emitting = false
+		add_child(flame_fx)
+		flame_fx.position = build.muzzle_special
+	# headlights (player and bosses only: keeps light count sane)
+	if is_player or is_boss:
+		for h in build.head:
+			var sl := SpotLight3D.new()
+			sl.position = h + Vector3(0, 0, 0.1)
+			sl.rotation = Vector3(-0.12, PI, 0)
+			sl.light_color = Color(1, 0.93, 0.8)
+			sl.light_energy = 3.0
+			sl.spot_range = 40.0
+			sl.spot_angle = 32.0
+			sl.light_volumetric_fog_energy = 0.6
+			sl.shadow_enabled = false
+			add_child(sl)
+			head_lights.append(sl)
+	# audio
+	engine_snd = AudioStreamPlayer3D.new()
+	var es: AudioStreamOggVorbis = (Sfx.streams.engine as AudioStreamOggVorbis).duplicate()
+	es.loop = true
+	engine_snd.stream = es
+	engine_snd.bus = "SFX"
+	engine_snd.unit_size = 10.0 if not is_player else 30.0
+	engine_snd.volume_db = -8.0 if not is_player else -3.0
+	engine_snd.max_distance = 120.0
+	add_child(engine_snd)
+	skid_snd = AudioStreamPlayer3D.new()
+	var ss: AudioStreamOggVorbis = (Sfx.streams.skid as AudioStreamOggVorbis).duplicate()
+	ss.loop = true
+	skid_snd.stream = ss
+	skid_snd.bus = "SFX"
+	skid_snd.volume_db = -10.0
+	add_child(skid_snd)
+	body_entered.connect(_on_body_entered)
+
+func _ready() -> void:
+	engine_snd.play()
+
+func _rel_xform(n: Node3D) -> Transform3D:
+	var t := Transform3D.IDENTITY
+	var cur: Node = n
+	while cur and cur != body_node:
+		t = (cur as Node3D).transform * t
+		cur = cur.get_parent()
+	return t
+
+func _all_meshes(n: Node) -> Array:
+	var out := []
+	for c in n.get_children():
+		if c is MeshInstance3D:
+			out.append(c)
+		out.append_array(_all_meshes(c))
+	return out
+
+func display_name() -> String:
+	return def.car
+
+func forward() -> Vector3:
+	return global_basis.z
+
+func speed() -> float:
+	return linear_velocity.length()
+
+func fwd_speed() -> float:
+	return linear_velocity.dot(global_basis.z)
+
+func heading() -> float:
+	var f := global_basis.z
+	return atan2(f.x, f.z)
+
+func center() -> Vector3:
+	return global_position + global_basis.y * 1.0
+
+# ------------------------------------------------------------------ physics
+
+func _physics_process(dt: float) -> void:
+	var M = MatchScene.current
+	if dead:
+		engine_force = 0.0
+		steering = 0.0
+		brake = 2.0
+		prev_vel = linear_velocity
+		return
+	_tick_status(dt)
+	var fwd := global_basis.z
+	var up := global_basis.y
+	var right := global_basis.x
+	var vel := linear_velocity
+	var sf := vel.dot(fwd)
+	var contacts := 0
+	for w in wheel_nodes:
+		if w.is_in_contact():
+			contacts += 1
+	grounded = contacts >= 2
+	var throttle: float = inp.throttle
+	var steer_in: float = inp.steer
+	var hand: bool = inp.handbrake
+	var playing: bool = M != null and M.state == "play"
+	if not playing:
+		throttle = 0.0
+		hand = true if M == null or M.state != "end" else hand
+	if frozen > 0.0:
+		throttle = 0.0
+		steer_in = 0.0
+	if stun > 0.0:
+		steer_in += sin(Time.get_ticks_msec() * 0.02) * 0.6
+	# turbo
+	boosting = inp.boost and boost > 0.0 and frozen <= 0.0 and playing
+	if boosting:
+		boost = maxf(0.0, boost - 26.0 * dt)
+	else:
+		boost = minf(100.0, boost + 7.0 * dt)
+	var zone_mul := 1.0
+	if zone_t == "cold":
+		zone_mul = 0.5
+	var max_spd: float = def.max_speed * SPEED_MUL * (1.5 if boosting else 1.0) * zone_mul
+	if is_boss and boss_state.get("phase", 1) == 2:
+		max_spd *= 1.15
+	var accel: float = def.engine * ACCEL_MUL
+	var ef := 0.0
+	var brake_force := 0.0
+	if throttle > 0.05:
+		if sf < -2.0:
+			brake_force = 1.0
+		var t := clampf(1.0 - sf / max_spd, 0.0, 1.0)
+		ef = mass * accel * throttle * (0.35 + 0.65 * sqrt(t)) / _engine_n
+		if sf > max_spd:
+			ef = 0.0
+	elif throttle < -0.05:
+		if sf > 2.0:
+			brake_force = 1.0
+		else:
+			ef = mass * accel * 0.7 * throttle / _engine_n
+			if sf < -max_spd * 0.45:
+				ef = 0.0
+	else:
+		# engine braking
+		if grounded:
+			apply_central_force(-fwd * sf * mass * 0.35)
+	engine_force = ef
+	if brake_force > 0.0 and grounded:
+		apply_central_force(-fwd * signf(sf) * mass * 26.0)
+	if boosting:
+		apply_central_force(fwd * mass * 17.0 * (1.0 if grounded else 0.5))
+	# steering
+	var spd_ratio := clampf(absf(sf) / (def.max_speed * SPEED_MUL), 0.0, 1.0)
+	var max_steer: float = def.steer * 1.15 * lerpf(1.0, 0.5, spd_ratio)
+	if hand:
+		max_steer = def.steer * 1.1
+	steering = move_toward(steering, steer_in * max_steer, 6.0 * dt)
+	# grip / handbrake drift
+	var ice := zone_t == "ice"
+	var grip_mul := 0.45 if ice else 1.0
+	if not hand and drift_t > 1.2 and is_player and M:
+		M.drift_reward(self, drift_t)
+	if not hand:
+		drift_t = 0.0
+	drifting = false
+	for w in front_wheels:
+		w.wheel_friction_slip = _base_grip * grip_mul * 1.1
+		w.brake = 0.0
+	for w in rear_wheels:
+		if hand and grounded:
+			w.wheel_friction_slip = _base_grip * 0.32 * grip_mul
+			w.brake = mass * 0.0012
+		else:
+			w.wheel_friction_slip = _base_grip * grip_mul
+			w.brake = 0.0
+	if front_wheels.is_empty():
+		pass
+	var lat := vel.dot(right)
+	if grounded:
+		if hand:
+			drifting = absf(lat) > 4.0
+			if drifting:
+				boost = minf(100.0, boost + 22.0 * dt)
+				drift_t += dt
+			# help the car rotate into the slide
+			apply_torque(up * steer_in * mass * 7.5 * clampf(absf(sf) / 12.0, 0.0, 1.0))
+			apply_central_force(-right * lat * mass * 0.6)
+		else:
+			# arcade lateral grip
+			var g := (4.8 if not ice else 0.7)
+			apply_central_force(-right * lat * mass * g)
+			drifting = absf(lat) > 7.0
+			# yaw assist: the car answers the wheel immediately, arcade style
+			var want_yaw = steer_in * def.steer * 2.6 * clampf(absf(sf) / 8.0, 0.0, 1.0) * signf(sf if absf(sf) > 0.5 else 1.0)
+			var cur_yaw := angular_velocity.dot(up)
+			apply_torque(up * (want_yaw - cur_yaw) * mass * 2.2)
+		# anti-roll: gently pull the body upright so ramming rarely tips cars over
+		apply_torque(up.cross(Vector3.UP) * mass * 4.5)
+		# downforce keeps it planted
+		apply_central_force(-up * mass * minf(sf * sf * 0.014, 24.0))
+		air_t = 0.0
+	else:
+		air_t += dt
+		# air control: pitch with throttle, roll with steer, plus auto-levelling
+		var err := up.cross(Vector3.UP)
+		apply_torque(err * mass * 9.0)
+		apply_torque(right * -throttle * mass * 3.0 * 0.0)
+		apply_torque(Vector3.UP * steer_in * mass * 2.5)
+		angular_velocity *= 1.0 - 1.5 * dt
+		if slam and linear_velocity.y < 0:
+			apply_central_force(Vector3.DOWN * mass * 40.0)
+	# self-righting
+	if up.y < 0.35 and speed() < 6.0:
+		flip_t += dt
+		if flip_t > 1.4:
+			flip_t = 0.0
+			var h := heading()
+			global_transform = Transform3D(Basis(Vector3.UP, h), global_position + Vector3(0, 2.0, 0))
+			linear_velocity = Vector3.ZERO
+			angular_velocity = Vector3.ZERO
+	else:
+		flip_t = 0.0
+	# landing from a slam
+	if slam and grounded and air_t == 0.0:
+		slam = false
+		if M:
+			M.quake_blast(self)
+	# keep inside the arena
+	if M:
+		var S: float = M.level.S - 2.5
+		var p := global_position
+		if absf(p.x) > S or absf(p.z) > S:
+			var push := Vector3(-signf(p.x) * maxf(0.0, absf(p.x) - S), 0, -signf(p.z) * maxf(0.0, absf(p.z) - S))
+			apply_central_force(push * mass * 30.0)
+		if p.y < -20.0:
+			global_position = Vector3(p.x * 0.8, 6.0, p.z * 0.8)
+			linear_velocity = Vector3.ZERO
+	prev_vel = linear_velocity
+
+func _tick_status(dt: float) -> void:
+	frozen = maxf(0.0, frozen - dt)
+	stun = maxf(0.0, stun - dt)
+	cloak = maxf(0.0, cloak - dt)
+	shield = maxf(0.0, shield - dt)
+	mg_cd -= dt
+	sp_cd -= dt
+	last_dmg_t += dt
+	zone_hit_cd -= dt
+	energy = minf(100.0, energy + 6.0 * dt)
+	if sig.n < sig.max:
+		sig.t += dt
+		if sig.t >= 16.0:
+			sig.t = 0.0
+			sig.n += 1
+	if burn > 0.0:
+		burn -= dt
+		take_damage(9.0 * dt, burn_by, "burn", false)
+
+func _process(dt: float) -> void:
+	# visual state
+	hit_flash = maxf(0.0, hit_flash - dt * 6.0)
+	var ch := 1.0 if dead else 0.0
+	for m in meshes:
+		if not is_instance_valid(m):
+			continue
+		m.set_instance_shader_parameter("hit_flash", hit_flash)
+		m.set_instance_shader_parameter("char_amount", ch)
+		m.set_instance_shader_parameter("cloak", 1.0 if cloak > 0.0 else 0.0)
+		m.set_instance_shader_parameter("frozen", 1.0 if frozen > 0.0 else 0.0)
+		m.transparency = 0.82 if cloak > 0.0 else 0.0
+	var ratio := hp / max_hp
+	smoke_fx.emitting = not dead and ratio < 0.5
+	fire_fx.emitting = dead or burn > 0.0 or ratio < 0.22
+	for b in boost_fx:
+		b.emitting = boosting and not dead
+	dust_fx.emitting = grounded and not dead and (drifting or speed() > 22.0) and MatchScene.current != null and MatchScene.current.level.theme.ground in ["dirt", "snow", "scorch"]
+	shield_mesh.visible = shield > 0.0
+	if shield > 0.0:
+		shield_mesh.rotation.y += dt * 2.0
+	ice_mesh.visible = frozen > 0.0
+	if flame_fx:
+		flame_fx.emitting = flame_t > 0.0 and not dead and frozen <= 0.0
+	# audio
+	if dead:
+		engine_snd.stop()
+		skid_snd.stop()
+	else:
+		var s := clampf(absf(fwd_speed()) / (def.max_speed * SPEED_MUL), 0.0, 1.5)
+		var base := 0.55 if not (is_boss or def.mass > 2200) else 0.4
+		engine_snd.pitch_scale = base + s * 1.1 + (0.15 if boosting else 0.0)
+		if drifting and grounded:
+			if not skid_snd.playing:
+				skid_snd.play()
+		elif skid_snd.playing:
+			skid_snd.stop()
+
+# ------------------------------------------------------------------ combat
+
+func take_damage(amount: float, source, kind := "", flash := true) -> void:
+	if dead or amount <= 0.0:
+		return
+	var M = MatchScene.current
+	if shield > 0.0 and kind != "burn" and kind != "lava":
+		if M:
+			M.fx.sparks(center(), 6, Color(0.4, 0.8, 1.0))
+		return
+	if is_player and source is Car and source != self:
+		amount *= Game.diff().dmg
+	if source is Car and source.cloak > 0.0 and kind == "mg":
+		amount *= 2.0
+	hp -= amount
+	if is_player and OS.has_environment("MM_DEBUG"):
+		print("DMG ", snappedf(amount, 0.1), " ", kind, " from ", (source.key if source is Car else "env"), " hp=", int(hp))
+	last_dmg_t = 0.0
+	if source is Car and source != self:
+		last_attacker = source
+	if flash:
+		hit_flash = minf(1.0, hit_flash + 0.25)
+	if source is Car and source.is_player and source != self and MatchScene.current:
+		MatchScene.current.player_hit_enemy(self, amount, kind)
+	if M and is_player and amount > 2.0:
+		M.on_player_hit(amount)
+	if hp <= 0.0:
+		hp = 0.0
+		_die(source)
+
+func heal(amount: float) -> void:
+	hp = minf(max_hp, hp + amount)
+
+func _die(killer) -> void:
+	if dead:
+		return
+	dead = true
+	engine_force = 0.0
+	inp.throttle = 0.0
+	frozen = 0.0
+	cloak = 0.0
+	shield = 0.0
+	flame_t = 0.0
+	var M = MatchScene.current
+	if M:
+		M.on_car_died(self, killer)
+	# wreck pops up and tumbles
+	apply_central_impulse(Vector3(randf_range(-2, 2), 9.0, randf_range(-2, 2)) * mass)
+	apply_torque_impulse(Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * mass * 3.0)
+	died.emit(self, killer)
+
+func _on_body_entered(other: Node) -> void:
+	if dead:
+		return
+	var M = MatchScene.current
+	if M == null:
+		return
+	if other is Car:
+		if other.get_instance_id() < get_instance_id():
+			return
+		var rel: Vector3 = prev_vel - other.prev_vel
+		var closing := rel.length()
+		if closing < 6.0:
+			return
+		var now := Time.get_ticks_msec() / 1000.0
+		if now < float(_ram_cd.get(other.get_instance_id(), 0.0)):
+			return
+		_ram_cd[other.get_instance_id()] = now + 0.6
+		var dir: Vector3 = (other.global_position - global_position).normalized()
+		var my_push := maxf(0.0, prev_vel.dot(dir))
+		var their_push := maxf(0.0, -other.prev_vel.dot(dir))
+		var dmg_to_other: float = (closing * 0.9 + my_push * 0.8) * def.ram * clampf(mass / other.mass, 0.4, 2.5) * 0.55
+		var dmg_to_me: float = (closing * 0.9 + their_push * 0.8) * other.def.ram * clampf(other.mass / mass, 0.4, 2.5) * 0.55
+		dmg_to_other = minf(dmg_to_other * 0.55, 30.0 if not is_boss else 18.0)
+		dmg_to_me = minf(dmg_to_me * 0.55, 30.0 if not other.is_boss else 18.0)
+		if other.is_boss and not is_boss:
+			dmg_to_other *= 0.5
+		other.take_damage(dmg_to_other, self, "ram")
+		take_damage(dmg_to_me, other, "ram")
+		var p: Vector3 = (global_position + other.global_position) / 2.0 + Vector3(0, 1.0, 0)
+		M.fx.sparks(p, int(clampf(closing, 10, 60)))
+		M.fx.flash(p, Color(1, 0.7, 0.3), 3.0, 10.0, 0.2)
+		Sfx.play("crunch", p, clampf(closing / 3.0 - 10.0, -10.0, 4.0))
+		if is_player or other.is_player:
+			M.shake(clampf(closing / 30.0, 0.2, 1.0))
+	else:
+		var closing := prev_vel.length()
+		if closing > 14.0:
+			var p := global_position + prev_vel.normalized() * 2.0 + Vector3(0, 0.8, 0)
+			M.fx.sparks(p, int(closing))
+			Sfx.play("impact", p, -4.0)
+			if other.has_method("hit_by_car"):
+				other.hit_by_car(self, closing)
+			if closing > 22.0:
+				take_damage((closing - 22.0) * 0.4, null, "wall", false)
+			if is_player:
+				M.shake(clampf(closing / 40.0, 0.15, 0.6))
+
+# ------------------------------------------------------------------ weapons
+
+func gun_points() -> Array:
+	return build.guns
+
+func muzzle(i: int) -> Vector3:
+	var g: Vector3 = build.guns[i % build.guns.size()]
+	return to_global(g + Vector3(0, 0.03, 0.8))
+
+func special_point() -> Vector3:
+	return to_global(build.muzzle_special)
+
+func cycle_weapon(dirn: int) -> void:
+	var order: Array = Data.WEAPON_ORDER
+	var i := order.find(sel)
+	for k in order.size():
+		i = (i + dirn + order.size()) % order.size()
+		var w: String = order[i]
+		if w == "special" or weapons[w] > 0:
+			sel = w
+			return
+
+func has_ammo(w: String) -> bool:
+	return sig.n >= 1 if w == "special" else weapons.get(w, 0) > 0
+
+## Blow the car apart: the biggest body panels and two wheels fly off as physics debris.
+func burst() -> void:
+	var M = MatchScene.current
+	if M == null:
+		return
+	var parts: Array = []
+	for c in body_node.get_children():
+		if c is MeshInstance3D:
+			parts.append(c)
+	parts.sort_custom(func(a, b): return a.get_aabb().get_volume() > b.get_aabb().get_volume())
+	var n := mini(6 if not is_boss else 9, parts.size())
+	var flying: Array = []
+	for i in n:
+		# skip the main hull so a wreck stays behind
+		if i == 0:
+			continue
+		flying.append(parts[i])
+	var wheels_off := 0
+	for w in wheel_nodes:
+		if wheels_off >= 2:
+			break
+		if w.get_child_count() > 0 and randf() < 0.7:
+			flying.append(w.get_child(0))
+			wheels_off += 1
+	for mi in flying:
+		var rb := RigidBody3D.new()
+		rb.collision_layer = 8
+		rb.collision_mask = 1
+		rb.mass = 40.0
+		M.add_child(rb)
+		rb.global_position = mi.global_position
+		mi.reparent(rb, true)
+		var cs := CollisionShape3D.new()
+		var sp := SphereShape3D.new()
+		var sz := Vector3.ONE * 0.6
+		if mi is MeshInstance3D:
+			sz = mi.get_aabb().size * mi.scale
+		sp.radius = clampf(maxf(sz.x, maxf(sz.y, sz.z)) * 0.35, 0.2, 1.6)
+		cs.shape = sp
+		rb.add_child(cs)
+		var out: Vector3 = (mi.global_position - global_position)
+		out.y = 0.0
+		out = out.normalized() if out.length() > 0.05 else Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)).normalized()
+		rb.linear_velocity = linear_velocity * 0.6 + out * randf_range(6.0, 14.0) + Vector3(0, randf_range(9.0, 17.0), 0)
+		rb.angular_velocity = Vector3(randf_range(-9, 9), randf_range(-9, 9), randf_range(-9, 9))
+		for m in [mi] + mi.find_children("*", "MeshInstance3D", true, false):
+			if m is GeometryInstance3D:
+				m.set_instance_shader_parameter("char_amount", 0.9)
+		var fl := FX.flames(0.6)
+		fl.amount = 10
+		fl.emitting = true
+		rb.add_child(fl)
+		get_tree().create_timer(9.0, false).timeout.connect(rb.queue_free)
+	meshes = meshes.filter(func(m): return is_instance_valid(m) and body_node.is_ancestor_of(m))

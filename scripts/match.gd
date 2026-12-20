@@ -1,0 +1,1095 @@
+class_name MatchScene
+extends Node3D
+## One fight: builds the arena, spawns cars, runs weapons, pickups, hazards, camera and rules.
+
+signal finished(result: String, stats: Dictionary)
+signal quit_requested
+signal restart_requested
+
+static var current: MatchScene
+
+var level_key := ""
+var level: Dictionary
+var arena: Arena
+var fx: FX
+var hud: HUD
+var cam: Camera3D
+var cars: Array[Car] = []
+var player: Car
+var boss: Car
+var ais: Array[AIDriver] = []
+var state := "intro"
+var state_t := 0.0
+var match_time := 0.0
+var bullets: Array = []
+var bullet_pool: Array[MeshInstance3D] = []
+var mines: Array = []
+var fires: Array = []
+var drops: Array = []
+var shake_amt := 0.0
+var combo_buf := ""
+var combo_t := 0.0
+var result := ""
+var ball_cd := {}
+var _cam_yaw := 0.0
+var _cam_pos := Vector3.ZERO
+var _look_back := false
+var _intro_len := 3.6
+var mflash := {}
+var streak := 0
+var streak_t := 0.0
+var _dmg_acc := {}
+var _land_bump := 0.0
+var _was_air := 0.0
+var _roll := 0.0
+var speed_lines: GPUParticles3D
+var muzzle_light: OmniLight3D
+
+func setup(lvl: String, player_key: String, foe_keys: Array, boss_key := "") -> void:
+	current = self
+	level_key = lvl
+	level = Data.level(lvl)
+	fx = FX.new()
+	fx.quality_high = Game.settings.gfx != "low"
+	add_child(fx)
+	arena = Arena.new()
+	add_child(arena)
+	arena.build(lvl)
+	# bullets
+	var bm := MK.glow(Color(1.0, 0.8, 0.35), 9.0)
+	var bmesh := BoxMesh.new()
+	bmesh.size = Vector3(0.09, 0.09, 3.2)
+	for i in 220:
+		var mi := MeshInstance3D.new()
+		mi.mesh = bmesh
+		mi.material_override = bm
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.visible = false
+		add_child(mi)
+		bullet_pool.append(mi)
+	# player
+	var sp := arena.spawn_points
+	var n := sp.size()
+	var order: Array = []
+	# spread cars evenly over the valid spawn points
+	var count := foe_keys.size() + 1
+	for i in count:
+		order.append(int(float(i) * n / count) % n)
+	player = _spawn(player_key, true, sp[order[0]], 1.25, arena.spawn_heads[order[0]])
+	var D: Dictionary = Game.diff()
+	var idx := 1
+	for k in foe_keys:
+		var oi: int = order[idx]
+		idx += 1
+		_spawn(k, false, sp[oi], D.hp, arena.spawn_heads[oi])
+	if boss_key != "":
+		var bi: int = (order[0] + n / 2) % n
+		boss = _spawn(boss_key, false, sp[bi] * 0.85, D.boss, arena.spawn_heads[bi])
+	cam = Camera3D.new()
+	cam.fov = 70.0
+	cam.far = 900.0
+	cam.near = 0.1
+	add_child(cam)
+	cam.current = true
+	speed_lines = FX.particles("speed_lines", 60, 0.35, "add", FX.tex_soft(), 1.0, false, 0.6)
+	(speed_lines.draw_pass_1 as QuadMesh).size = Vector2(0.03, 2.2)
+	speed_lines.local_coords = true
+	speed_lines.position = Vector3(0, 0, -14)
+	speed_lines.emitting = false
+	cam.add_child(speed_lines)
+	muzzle_light = OmniLight3D.new()
+	muzzle_light.light_color = Color(1, 0.75, 0.35)
+	muzzle_light.omni_range = 9.0
+	muzzle_light.light_energy = 0.0
+	player.add_child(muzzle_light)
+	muzzle_light.position = Vector3(0, 1.5, 3.0)
+	_cam_yaw = player.heading()
+	_cam_pos = player.global_position + Vector3(0, 30, -40)
+	hud = HUD.new()
+	add_child(hud)
+	hud.bind(self)
+	hud.resume.connect(_resume)
+	hud.restart.connect(func(): _unpause(); restart_requested.emit())
+	hud.quit.connect(func(): _unpause(); quit_requested.emit())
+	state = "intro"
+	state_t = 0.0
+	Sfx.play_music("music_boss" if boss_key != "" else "music_battle")
+	if boss_key != "":
+		hud.show_boss(boss)
+	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
+
+func _spawn(k: String, is_player: bool, pos: Vector3, hp_mul: float, head = null) -> Car:
+	var c := Car.new()
+	c.setup(k, is_player, hp_mul)
+	var h: float = atan2(-pos.x, -pos.z) if head == null else head
+	add_child(c)
+	c.global_transform = Transform3D(Basis(Vector3.UP, h), pos + Vector3(0, 1.6 if not c.is_boss else 2.5, 0))
+	cars.append(c)
+	if not is_player:
+		var a := AIDriver.new(c)
+		c.ai = a
+		ais.append(a)
+	if is_player:
+		c.engine_snd.attenuation_model = AudioStreamPlayer3D.ATTENUATION_DISABLED
+	return c
+
+func _exit_tree() -> void:
+	if current == self:
+		current = null
+	Engine.time_scale = 1.0
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+# ------------------------------------------------------------------ main loop
+
+func _process(dt: float) -> void:
+	state_t += dt
+	if state == "intro" and state_t > _intro_len:
+		state = "play"
+		hud.big("FIGHT!", 1.0)
+		Sfx.play("horn", null, -2.0, 1.3)
+	elif state == "intro":
+		var n := int(ceil(_intro_len - state_t))
+		if n <= 3 and n >= 1:
+			hud.countdown(n)
+	if state == "end":
+		if state_t > 1.6:
+			Engine.time_scale = 1.0
+		if state_t > 3.2 and result != "":
+			var r := result
+			result = ""
+			finished.emit(r, {"kills": player.kills, "time": match_time, "hp": player.hp / player.max_hp})
+	arena.tick(dt, cam.global_position)
+	_update_camera(dt)
+	hud.tick(dt)
+
+func _physics_process(dt: float) -> void:
+	if state == "play":
+		match_time += dt
+	if state != "intro" or true:
+		_player_input()
+	for a in ais:
+		if state == "play":
+			a.think(dt, self)
+		else:
+			a.car.inp.throttle = 0.0
+			a.car.inp.fire = false
+			a.car.inp.special = false
+	for c in cars:
+		if c.dead:
+			continue
+		_car_weapons(c, dt)
+		_car_env(c, dt)
+	_update_bullets(dt)
+	_update_mines(dt)
+	_update_fires(dt)
+	_update_pickups()
+	streak_t -= dt
+	combo_t -= dt
+	if combo_t <= 0.0:
+		combo_buf = ""
+	if state == "play":
+		_check_end()
+
+func _player_input() -> void:
+	if player.dead:
+		return
+	var i := player.inp
+	var playing := state == "play"
+	i.throttle = Input.get_action_strength("accelerate") - Input.get_action_strength("brake")
+	i.steer = Input.get_action_strength("steer_left") - Input.get_action_strength("steer_right")
+	i.handbrake = Input.is_action_pressed("handbrake")
+	i.boost = Input.is_action_pressed("turbo")
+	i.fire = playing and Input.is_action_pressed("fire_gun")
+	i.special = playing and Input.is_action_just_pressed("fire_special")
+	_look_back = Input.is_action_pressed("look_back")
+
+func _unhandled_input(e: InputEvent) -> void:
+	if e.is_action_pressed("pause"):
+		if state != "end":
+			_toggle_pause()
+		get_viewport().set_input_as_handled()
+		return
+	if get_tree().paused:
+		return
+	if e.is_action_pressed("weapon_next"):
+		player.cycle_weapon(1)
+		Sfx.play("click", null, -6.0)
+	elif e.is_action_pressed("weapon_prev"):
+		player.cycle_weapon(-1)
+		Sfx.play("click", null, -6.0)
+	elif e.is_action_pressed("mute"):
+		Sfx.toggle_mute()
+	for k in ["i", "j", "k", "l"]:
+		if e.is_action_pressed("combo_" + k):
+			_combo_key(k.to_upper())
+
+func _toggle_pause() -> void:
+	if get_tree().paused:
+		_resume()
+	else:
+		get_tree().paused = true
+		hud.show_pause(true)
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+func _resume() -> void:
+	_unpause()
+	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
+
+func _unpause() -> void:
+	get_tree().paused = false
+	hud.show_pause(false)
+
+func _combo_key(k: String) -> void:
+	combo_buf = (combo_buf + k).right(4)
+	combo_t = 0.8
+	for cb in Data.COMBOS:
+		if combo_buf.ends_with(cb.seq):
+			combo_buf = ""
+			if state != "play" or player.dead:
+				return
+			if player.energy >= cb.cost and player.frozen <= 0.0:
+				player.energy -= cb.cost
+				combo(player, cb.id, false)
+				hud.toast(cb.name)
+			else:
+				hud.toast("NOT ENOUGH ENERGY")
+			return
+
+# ------------------------------------------------------------------ camera
+
+func _update_camera(dt: float) -> void:
+	var t: Car = player
+	if state == "intro":
+		# sweep down from above onto the player
+		var k := clampf(state_t / _intro_len, 0.0, 1.0)
+		var e := 1.0 - pow(1.0 - k, 3.0)
+		var a := t.heading() + PI + (1.0 - e) * 2.6
+		var dist := lerpf(70.0, t.def.get("cam_dist", 10.0), e)
+		var h := lerpf(45.0, t.def.get("cam_h", 4.0), e)
+		cam.global_position = t.global_position + Vector3(sin(a) * dist, h, cos(a) * dist)
+		cam.look_at(t.global_position + Vector3(0, 1.5, 0), Vector3.UP)
+		_cam_yaw = t.heading()
+		_cam_pos = cam.global_position
+		return
+	if player.dead and is_instance_valid(_killer_cam_target()):
+		t = _killer_cam_target()
+	var dist: float = t.def.get("cam_dist", 14.0 if t.is_boss else 10.0)
+	var h: float = t.def.get("cam_h", 6.0 if t.is_boss else 4.0)
+	var target_yaw := t.heading()
+	var v := t.linear_velocity
+	if v.length() > 6.0 and t.fwd_speed() < -3.0:
+		target_yaw = t.heading()
+	_cam_yaw = lerp_angle(_cam_yaw, target_yaw, clampf(dt * 4.5, 0.0, 1.0))
+	var yaw := _cam_yaw + (PI if _look_back else 0.0)
+	var back := Vector3(sin(yaw), 0, cos(yaw))
+	var spd := clampf(t.speed() / 40.0, 0.0, 1.0)
+	var want := t.global_position - back * (dist + spd * 2.0) + Vector3(0, h, 0)
+	# keep the camera out of walls
+	var q := PhysicsRayQueryParameters3D.create(t.global_position + Vector3(0, 2.0, 0), want, 1)
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if hit:
+		want = hit.position + (t.global_position - want).normalized() * 0.6 + Vector3(0, 0.6, 0)
+	_cam_pos = _cam_pos.lerp(want, clampf(dt * 8.0, 0.0, 1.0))
+	if _look_back:
+		_cam_pos = want
+	var shake_off := Vector3.ZERO
+	if shake_amt > 0.0:
+		var s := shake_amt * shake_amt
+		shake_off = Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * s * 0.9
+		shake_amt = maxf(0.0, shake_amt - dt * 1.8)
+	# landing thump
+	if t.air_t > 0.35:
+		_was_air = t.air_t
+	elif _was_air > 0.0 and t.grounded:
+		_land_bump = clampf(_was_air * 0.9, 0.3, 1.2)
+		if t == player:
+			shake(clampf(_was_air * 0.4, 0.15, 0.5))
+			Sfx.play("thump", t.global_position, -4.0)
+		_was_air = 0.0
+	_land_bump = move_toward(_land_bump, 0.0, dt * 3.0)
+	cam.global_position = _cam_pos + shake_off - Vector3(0, _land_bump * 0.8, 0)
+	var look := t.global_position + back * 6.0 + Vector3(0, 1.4, 0)
+	cam.look_at(look, Vector3.UP)
+	_roll = lerpf(_roll, -t.inp.steer * 0.045 * spd, clampf(dt * 5.0, 0.0, 1.0))
+	cam.rotate_object_local(Vector3(0, 0, 1), _roll)
+	if muzzle_light:
+		muzzle_light.light_energy = move_toward(muzzle_light.light_energy, 0.0, dt * 60.0)
+	speed_lines.emitting = t == player and (t.boosting or t.speed() > 34.0)
+	var want_fov := 70.0 + spd * 6.0 + (10.0 if t.boosting else 0.0)
+	cam.fov = lerpf(cam.fov, want_fov, clampf(dt * 4.0, 0.0, 1.0))
+
+func _killer_cam_target() -> Car:
+	if is_instance_valid(player.last_attacker) and not player.last_attacker.dead:
+		return player.last_attacker
+	return player
+
+func shake(a: float) -> void:
+	shake_amt = clampf(maxf(shake_amt, a), 0.0, 1.2)
+
+func shake_at(pos: Vector3, a: float, radius := 60.0) -> void:
+	var d := pos.distance_to(cam.global_position)
+	if d < radius:
+		shake(a * (1.0 - d / radius))
+
+# ------------------------------------------------------------------ weapons
+
+func _car_weapons(c: Car, dt: float) -> void:
+	if c.frozen > 0.0 or state != "play":
+		return
+	if c.inp.fire and c.mg_cd <= 0.0 and c.stun <= 0.0:
+		c.mg_cd = 0.075 if not c.is_boss else 0.11
+		_fire_mg(c)
+	if c.inp.special and c.sp_cd <= 0.0 and c.stun <= 0.0:
+		use_selected(c)
+		c.inp.special = false
+	if c.flame_t > 0.0:
+		c.flame_t -= dt
+		_flame(c, dt)
+
+func _fire_mg(c: Car) -> void:
+	c.mg_side = 1 - c.mg_side
+	var from := c.muzzle(c.mg_side)
+	var dir := c.forward()
+	var tgt := forward_target(c, 0.22, 110.0)
+	if tgt:
+		var aim := (tgt.center() + tgt.linear_velocity * (from.distance_to(tgt.center()) / 260.0) - from).normalized()
+		if c.ai:
+			aim = (aim + Vector3(randf_range(-1, 1), randf_range(-0.3, 0.3), randf_range(-1, 1)) * Game.diff().aim * 0.6).normalized()
+		dir = aim
+	else:
+		dir.y = clampf(dir.y, -0.1, 0.1)
+		dir = dir.normalized()
+	var dmg := 4.2 if not c.is_boss else 2.4
+	if c.is_player and muzzle_light:
+		muzzle_light.light_energy = 4.0
+		shake(0.08)
+	_spawn_bullet(c, from, dir, dmg)
+	_muzzle_flash(c, c.mg_side)
+	if c.is_player or randf() < 0.5:
+		Sfx.play("mg", from, -9.0 if not c.is_player else -6.0)
+
+func _muzzle_flash(c: Car, side: int) -> void:
+	if not mflash.has(c):
+		var arr := []
+		for i in c.build.guns.size():
+			var mi := MeshInstance3D.new()
+			mi.mesh = MK.sphere(0.32, 8)
+			mi.material_override = MK.glow(Color(1.0, 0.75, 0.3), 10.0)
+			mi.scale = Vector3(1, 1, 2.2)
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mi.position = c.build.guns[i] + Vector3(0, 0.03, 1.0)
+			mi.visible = false
+			c.add_child(mi)
+			arr.append(mi)
+		mflash[c] = arr
+	var a: Array = mflash[c]
+	var m: MeshInstance3D = a[side % a.size()]
+	m.visible = true
+	m.rotation.z = randf() * TAU
+	get_tree().create_timer(0.035, false).timeout.connect(func(): if is_instance_valid(m): m.visible = false)
+
+func _spawn_bullet(c: Car, from: Vector3, dir: Vector3, dmg: float, spd := 260.0) -> void:
+	var mi: MeshInstance3D = null
+	for b in bullet_pool:
+		if not b.visible:
+			mi = b
+			break
+	if mi == null:
+		return
+	mi.visible = true
+	mi.global_position = from
+	mi.look_at(from + dir, Vector3.UP if absf(dir.y) < 0.98 else Vector3.RIGHT)
+	bullets.append({"pos": from, "vel": dir * spd + c.linear_velocity * 0.5, "life": 0.55, "owner": c, "mesh": mi, "dmg": dmg})
+
+func _update_bullets(dt: float) -> void:
+	var space := get_world_3d().direct_space_state
+	var keep := []
+	for b in bullets:
+		b.life -= dt
+		var from: Vector3 = b.pos
+		var to: Vector3 = from + b.vel * dt
+		var q := PhysicsRayQueryParameters3D.create(from, to, 1 | 2 | 4)
+		if is_instance_valid(b.owner):
+			q.exclude = [b.owner.get_rid()]
+		var hit := space.intersect_ray(q)
+		if hit:
+			var col = hit.collider
+			if col is Car:
+				col.take_damage(b.dmg, b.owner, "mg")
+				if b.owner == player or randf() < 0.4:
+					fx.sparks(hit.position, 5)
+				if randf() < 0.25:
+					Sfx.play("ricochet", hit.position, -10.0)
+			elif col is Prop:
+				col.take_hit(b.dmg, b.owner)
+				fx.sparks(hit.position, 3)
+			else:
+				if randf() < 0.3:
+					fx.sparks(hit.position, 3)
+			b.mesh.visible = false
+			continue
+		if b.life <= 0.0:
+			b.mesh.visible = false
+			continue
+		b.pos = to
+		b.mesh.global_position = to
+		keep.append(b)
+	bullets = keep
+
+func forward_target(c: Car, cone: float, rng: float) -> Car:
+	var best: Car = null
+	var best_s := 1e9
+	var f := c.forward()
+	for o in cars:
+		if o == c or o.dead or o.cloak > 0.0:
+			continue
+		if c.minion and o.is_boss:
+			continue
+		if c.is_boss and o.minion:
+			continue
+		var d := o.center() - c.center()
+		var dist := d.length()
+		if dist > rng:
+			continue
+		var a := f.angle_to(d)
+		if a > cone:
+			continue
+		var s := dist * (1.0 + a * 3.0)
+		if s < best_s:
+			best_s = s
+			best = o
+	return best
+
+func nearest_enemy(c: Car, rng := 9999.0) -> Car:
+	var best: Car = null
+	var bd := rng
+	for o in cars:
+		if o == c or o.dead or o.cloak > 0.0:
+			continue
+		var d := o.global_position.distance_to(c.global_position)
+		if d < bd:
+			bd = d
+			best = o
+	return best
+
+func use_selected(c: Car) -> void:
+	var w := c.sel
+	if w == "special":
+		if c.sig.n >= 1:
+			c.sig.n -= 1
+			signature(c)
+			c.sp_cd = 0.8
+		return
+	if c.weapons.get(w, 0) <= 0:
+		c.cycle_weapon(1)
+		return
+	c.weapons[w] -= 1
+	c.sp_cd = 0.35
+	var f := c.forward()
+	var sp := c.special_point() if w != "mines" else c.global_position
+	var top := c.to_global(Vector3(0, c.build.guns[0].y + 0.4, c.build.guns[0].z))
+	match w:
+		"homing":
+			launch(c, "homing", top, (f + Vector3(0, 0.08, 0)).normalized(), forward_target(c, 1.0, 160.0))
+			Sfx.play("missile", top)
+		"fire":
+			launch(c, "fire", top, f, null)
+			Sfx.play("missile", top, 0.0, 1.2)
+		"power":
+			launch(c, "power", top, (f + Vector3(0, 0.05, 0)).normalized(), forward_target(c, 0.8, 160.0))
+			Sfx.play("missile", top, 3.0, 0.7)
+		"napalm":
+			launch(c, "napalm", top + Vector3(0, 0.5, 0), f, null, "lob", f * 30.0 + Vector3(0, 13.0, 0) + c.linear_velocity * 0.8)
+			Sfx.play("missile", top, -3.0, 0.6)
+		"ricochet":
+			launch(c, "ricochet", top + f * 1.5, f, null, "bounce", f * 42.0 + Vector3(0, 4.0, 0) + c.linear_velocity * 0.6)
+			Sfx.play("clink", top)
+		"mines":
+			drop_mine(c)
+	if c.weapons[w] <= 0:
+		c.cycle_weapon(1)
+	if c.is_player:
+		hud.weapon_fired(w)
+
+func launch(c: Car, kind: String, pos: Vector3, dir: Vector3, tgt: Car, mode := "fly", v0 := Vector3.ZERO) -> Projectile:
+	var p := Projectile.new()
+	add_child(p)
+	p.setup(c, kind, pos, dir, tgt, mode, v0)
+	return p
+
+func drop_mine(c: Car) -> void:
+	var f := c.forward()
+	var pos = c.global_position - f * (c.build.root.get_child(0).mesh.get_aabb().size.z * 0.5 + 2.5)
+	pos.y = arena.ground_height(pos.x, pos.z) + 0.05
+	var n := Node3D.new()
+	add_child(n)
+	n.global_position = pos
+	MK.add(n, MK.cyl(0.75, 0.85, 0.32, 16), MK.metal(Color(0.15, 0.15, 0.15), 0.5), Vector3(0, 0.16, 0))
+	for i in 6:
+		var a := TAU * i / 6.0
+		MK.add(n, MK.cyl(0.04, 0.06, 0.25, 6), MK.metal(Color(0.5, 0.5, 0.5)), Vector3(sin(a) * 0.55, 0.42, cos(a) * 0.55))
+	var led := MK.add(n, MK.sphere(0.16, 8), MK.glow(Color(1, 0.1, 0.15), 10.0), Vector3(0, 0.38, 0))
+	mines.append({"node": n, "pos": pos, "owner": c, "arm": 0.8, "life": 45.0, "led": led, "t": 0.0})
+	Sfx.play("clink", pos)
+
+func _update_mines(dt: float) -> void:
+	var keep := []
+	for m in mines:
+		m.arm -= dt
+		m.life -= dt
+		m.t += dt
+		m.led.visible = fmod(m.t, 0.5) < 0.25 or m.arm > 0.0
+		var boom = m.life <= 0.0
+		if m.arm <= 0.0 and not boom:
+			for c in cars:
+				if c.dead or c == m.owner:
+					continue
+				if c.global_position.distance_to(m.pos) < (4.5 if not c.is_boss else 7.0):
+					boom = true
+					break
+		if boom:
+			explode(m.pos + Vector3(0, 0.5, 0), 9.0, 42.0, m.owner, {"size": 1.4, "lift": 12.0})
+			m.node.queue_free()
+		else:
+			keep.append(m)
+	mines = keep
+
+func _update_fires(dt: float) -> void:
+	var keep := []
+	for f in fires:
+		f.t -= dt
+		if f.t <= 0.0:
+			f.node.queue_free()
+			continue
+		for c in cars:
+			if c.dead:
+				continue
+			if Vector2(c.global_position.x - f.pos.x, c.global_position.z - f.pos.z).length() < f.r:
+				c.take_damage(16.0 * dt, f.owner, "fire", false)
+				c.burn = maxf(c.burn, 1.5)
+				c.burn_by = f.owner
+		keep.append(f)
+	fires = keep
+
+func make_fire(pos: Vector3, r: float, life: float, owner: Car) -> void:
+	var n := Node3D.new()
+	add_child(n)
+	n.global_position = pos
+	for i in 3:
+		var fl := FX.flames(1.6)
+		fl.amount = 22
+		fl.position = Vector3(randf_range(-r, r) * 0.5, 0.3, randf_range(-r, r) * 0.5)
+		fl.emitting = true
+		n.add_child(fl)
+	var l := OmniLight3D.new()
+	l.light_color = Color(1, 0.45, 0.1)
+	l.light_energy = 5.0
+	l.omni_range = r * 2.5
+	l.position = Vector3(0, 2, 0)
+	n.add_child(l)
+	fires.append({"pos": pos, "r": r, "t": life, "owner": owner, "node": n})
+
+func _flame(c: Car, dt: float) -> void:
+	var rng := 26.0 if not c.is_boss else 30.0
+	for o in cars:
+		if o == c or o.dead:
+			continue
+		if c.is_boss and o.minion:
+			continue
+		var d := o.global_position - c.global_position
+		if d.length() > rng:
+			continue
+		if c.forward().angle_to(Vector3(d.x, 0, d.z)) > 0.4:
+			continue
+		o.take_damage((48.0 if not c.is_boss else 20.0) * dt, c, "flame", false)
+		o.burn = maxf(o.burn, 2.0)
+		o.burn_by = c
+	if randf() < dt * 8.0:
+		Sfx.play("flame", c.special_point(), -2.0)
+	for p in arena.props:
+		if p.alive and p.global_position.distance_to(c.global_position + c.forward() * 10.0) < 10.0:
+			p.take_hit(30.0 * dt, c)
+
+func projectile_hit(p: Projectile, pos: Vector3, direct: Car, collider) -> void:
+	var P := p.P
+	var src := p.shooter if is_instance_valid(p.shooter) else null
+	match p.kind:
+		"napalm":
+			var gp := Vector3(pos.x, arena.ground_height(pos.x, pos.z) + 0.1, pos.z)
+			fx.explosion(gp, 0.8, Color(1, 0.5, 0.1))
+			Sfx.play("explode_small", gp)
+			make_fire(gp, 7.0, 6.0, src)
+			if direct:
+				direct.take_damage(20.0, src, "napalm")
+			return
+		"ice":
+			if direct:
+				direct.frozen = 1.2 if direct.is_boss else P.freeze
+				direct.take_damage(P.dmg, src, "ice")
+			fx.sparks(pos, 30, Color(0.6, 0.9, 1.0))
+			fx.flash(pos, Color(0.5, 0.8, 1.0), 6.0, 14.0)
+			Sfx.play("freeze", pos)
+			return
+	if direct:
+		direct.take_damage(P.dmg, src, p.kind)
+		if P.has("burn"):
+			direct.burn = maxf(direct.burn, P.burn)
+			direct.burn_by = src
+	elif collider is Prop:
+		collider.take_hit(P.dmg, src)
+	var size := 1.0
+	if p.kind == "power":
+		size = 2.4
+	elif p.kind == "drone":
+		size = 0.5
+	elif p.kind == "shell" or p.kind == "mortar":
+		size = 1.4
+	explode(pos, P.splash, P.dmg * 0.5, src, {"size": size, "exclude": direct, "kind": p.kind})
+
+## Splash damage, push, effects.
+func explode(pos: Vector3, radius: float, dmg: float, src, opts := {}) -> void:
+	var size: float = opts.get("size", 1.0)
+	fx.explosion(pos, size)
+	Sfx.play("explode_big" if size >= 1.4 else "explode_small", pos, 2.0 if size >= 1.4 else 0.0)
+	shake_at(pos, 0.5 + size * 0.35, 40.0 + size * 25.0)
+	if radius <= 0.0:
+		return
+	var lift: float = opts.get("lift", 6.0)
+	for c in cars:
+		if c.dead or c == opts.get("exclude", null):
+			continue
+		var d := c.center().distance_to(pos)
+		if d > radius:
+			continue
+		var f := 1.0 - d / radius
+		var amt := dmg * (0.35 + 0.65 * f)
+		if c == src:
+			amt *= 0.3
+		c.take_damage(amt, src, opts.get("kind", "boom"))
+		if not c.is_boss:
+			var dir := (c.global_position - pos)
+			dir.y = 0.0
+			dir = dir.normalized() if dir.length() > 0.01 else Vector3.UP
+			c.apply_central_impulse((dir * 13.0 + Vector3(0, lift * 1.4, 0)) * f * c.mass)
+			c.apply_torque_impulse(Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)) * c.mass * f * 2.0)
+	for pr in arena.props:
+		if pr.alive and pr.global_position.distance_to(pos) < radius + 2.0:
+			pr.take_hit(dmg * 0.8, src)
+
+func quake_blast(c: Car) -> void:
+	var pos := c.global_position
+	fx.shockwave(pos, 22.0, Color(1, 0.75, 0.35))
+	fx.shockwave(pos, 14.0, Color(1, 0.5, 0.2))
+	fx.flash(pos + Vector3(0, 2, 0), Color(1, 0.7, 0.4), 14.0, 30.0, 0.4)
+	fx.sparks(pos, 70)
+	for i in 6:
+		fx.puff(pos + Vector3(randf_range(-6, 6), 0, randf_range(-6, 6)), 2.5)
+	Sfx.play("explode_big", pos, 3.0, 0.7)
+	Sfx.play("thump", pos, 4.0)
+	shake_at(pos, 1.1, 70.0)
+	for o in cars:
+		if o == c or o.dead:
+			continue
+		var d := o.global_position.distance_to(pos)
+		if d > 19.0:
+			continue
+		var f := 1.0 - d / 19.0
+		o.take_damage(48.0 * (0.4 + 0.6 * f), c, "quake")
+		if not o.is_boss:
+			var dir := (o.global_position - pos)
+			dir.y = 0
+			o.apply_central_impulse((dir.normalized() * 14.0 * f + Vector3(0, 11.0 * f + 3.0, 0)) * o.mass)
+	for pr in arena.props:
+		if pr.alive and pr.global_position.distance_to(pos) < 20.0:
+			pr.take_hit(60.0, c)
+
+func signature(c: Car) -> void:
+	var f := c.forward()
+	match c.key:
+		"brutus":
+			if c.grounded:
+				c.apply_central_impulse(Vector3(0, 15.0, 0) * c.mass + f * 4.0 * c.mass)
+			c.slam = true
+			Sfx.play("thump", c.global_position)
+		"viper":
+			var left := c.global_basis.x
+			for s in [-1, 1]:
+				var p := c.to_global(Vector3(s * 0.9, 1.3, 2.2))
+				launch(c, "hell", p, (f + left * s * 0.02).normalized(), forward_target(c, 0.5, 140.0))
+			Sfx.play("missile", c.global_position, 3.0)
+			Sfx.play("missile", c.global_position, 3.0, 1.2)
+		"razor":
+			_arc_lightning(c)
+		"mortician":
+			var targets := []
+			for o in cars:
+				if o != c and not o.dead and o.cloak <= 0.0:
+					targets.append(o)
+			targets.sort_custom(func(a, b): return a.global_position.distance_to(c.global_position) < b.global_position.distance_to(c.global_position))
+			for i in 5:
+				var a := c.heading() + (i - 2) * 0.4
+				var t: Car = targets[i % targets.size()] if not targets.is_empty() else null
+				launch(c, "drone", c.to_global(Vector3(0, 2.4, -1.2)), Vector3(sin(a), 0.5, cos(a)).normalized(), t)
+			Sfx.play("missile", c.global_position, 0.0, 1.5)
+		"inferno":
+			c.flame_t = 2.8
+			Sfx.play("flame", c.special_point(), 2.0)
+		"lazarus":
+			_cryo_pulse(c)
+		"goliath":
+			var t := forward_target(c, 0.8, 95.0)
+			var tp := c.global_position + f * 45.0
+			if t:
+				tp = t.global_position + t.linear_velocity * 1.4
+			for i in 4:
+				var aim := tp + Vector3(randf_range(-6, 6), 0, randf_range(-6, 6))
+				var T0 := 1.4 + i * 0.12
+				var y0 := c.global_position.y + 4.5
+				var from := c.to_global(Vector3(0, 3.8, -1.8))
+				var v := Vector3((aim.x - from.x) / T0, (0.0 - y0) / T0 + 0.5 * 26.0 * T0, (aim.z - from.z) / T0)
+				launch(c, "mortar", from, v, null, "lob", v)
+			Sfx.play("thump", c.global_position, 3.0)
+			Sfx.play("explode_small", c.global_position, -2.0, 1.4)
+		"phantom":
+			c.cloak = 5.0
+			c.apply_central_impulse(f * 24.0 * c.mass)
+			fx.sparks(c.center(), 40, Color(0.2, 0.9, 1.0))
+			Sfx.play("shield", c.global_position)
+			for n in get_children():
+				if n is Projectile and n.target == c:
+					n.target = null
+	if c.is_player:
+		hud.big(c.def.sp + "!", 0.9)
+
+func _arc_lightning(c: Car) -> void:
+	var from: Car = c
+	var hit: Array = []
+	var a0 := c.special_point()
+	for i in 3:
+		var best: Car = null
+		var bd := 48.0 if i == 0 else 32.0
+		for o in cars:
+			if o == c or o.dead or o.cloak > 0.0 or o in hit:
+				continue
+			var d := o.global_position.distance_to(from.global_position)
+			if d > bd:
+				continue
+			if i == 0 and c.forward().angle_to(o.global_position - c.global_position) > 1.1:
+				continue
+			bd = d
+			best = o
+		if best == null:
+			break
+		fx.bolt(a0 if i == 0 else from.center(), best.center(), Color(0.5, 0.9, 1.0))
+		hit.append(best)
+		best.take_damage(24.0, c, "zap")
+		best.stun = maxf(best.stun, 0.3 if best.is_boss else 1.2)
+		fx.sparks(best.center(), 24, Color(0.5, 0.9, 1.0))
+		from = best
+	if hit.is_empty():
+		fx.bolt(a0, c.global_position + c.forward() * 30.0 + Vector3(0, 1, 0))
+	Sfx.play("zap", c.global_position, 3.0)
+
+func _cryo_pulse(c: Car) -> void:
+	var f := c.forward()
+	for i in 3:
+		fx.shockwave(c.global_position + f * (6.0 + i * 8.0), 6.0 + i * 3.0, Color(0.5, 0.85, 1.0))
+	fx.sparks(c.center() + f * 4.0, 60, Color(0.7, 0.95, 1.0))
+	fx.flash(c.center() + f * 8.0, Color(0.5, 0.8, 1.0), 10.0, 30.0)
+	for o in cars:
+		if o == c or o.dead:
+			continue
+		var d := o.global_position - c.global_position
+		if d.length() > 38.0 or f.angle_to(Vector3(d.x, 0, d.z)) > 0.6:
+			continue
+		o.frozen = 1.2 if o.is_boss else 3.0
+		o.take_damage(12.0, c, "ice")
+	c.heal(25.0)
+	Sfx.play("freeze", c.global_position, 3.0)
+
+func combo(c: Car, id: String, ai_cost := true) -> void:
+	if ai_cost and c.ai:
+		var cost := 0
+		for cb in Data.COMBOS:
+			if cb.id == id:
+				cost = cb.cost
+		if c.energy < cost:
+			return
+		c.energy -= cost
+	match id:
+		"freeze":
+			var t := forward_target(c, 0.6, 120.0)
+			launch(c, "ice", c.muzzle(0) + Vector3(0, 0.3, 0), c.forward(), t)
+			Sfx.play("freeze", c.global_position, -3.0)
+		"shield":
+			c.shield = 4.0
+			Sfx.play("shield", c.global_position)
+		"rear":
+			for i in 2:
+				var back := -c.forward()
+				var p := c.to_global(Vector3((i - 0.5) * 1.2, 1.0, -3.0))
+				for k in 8:
+					get_tree().create_timer(k * 0.06, false).timeout.connect(func(): if is_instance_valid(c) and not c.dead: _spawn_bullet(c, c.to_global(Vector3((i - 0.5) * 1.2, 1.0, -3.0)), -c.forward(), 5.0))
+			Sfx.play("mg", c.global_position)
+		"mine":
+			drop_mine(c)
+		"jump":
+			if c.grounded:
+				c.apply_central_impulse(Vector3(0, 13.0, 0) * c.mass)
+				Sfx.play("thump", c.global_position)
+
+# ------------------------------------------------------------------ environment
+
+func _car_env(c: Car, dt: float) -> void:
+	var p := c.global_position
+	var z := arena.in_zone(p) if p.y < 3.0 else ""
+	c.zone_t = z
+	if z == "lava":
+		c.take_damage(30.0 * dt, null, "lava", false)
+		c.burn = maxf(c.burn, 2.0)
+		if c.zone_hit_cd <= 0.0:
+			c.zone_hit_cd = 0.6
+			if not c.is_boss:
+				c.apply_central_impulse(Vector3(0, 8.0, 0) * c.mass)
+			fx.sparks(p, 20, Color(1, 0.5, 0.1))
+	elif z == "shock":
+		c.take_damage(12.0 * dt, null, "shock", false)
+		if c.zone_hit_cd <= 0.0:
+			c.zone_hit_cd = 0.8
+			c.stun = maxf(c.stun, 0.6)
+			fx.bolt(p + Vector3(randf_range(-3, 3), 0.2, randf_range(-3, 3)), c.center(), Color(0.3, 0.9, 1.0))
+			Sfx.play("zap", p, -4.0)
+	for b in arena.balls:
+		var bp: Vector3 = b.pos
+		if c.center().distance_to(bp) < 3.0 + 2.6:
+			var cd: float = ball_cd.get(c, 0.0)
+			if Time.get_ticks_msec() / 1000.0 > cd:
+				ball_cd[c] = Time.get_ticks_msec() / 1000.0 + 1.0
+				c.take_damage(30.0, null, "ball")
+				var dir := (c.global_position - bp)
+				dir.y = 0
+				c.apply_central_impulse((dir.normalized() * 22.0 + Vector3(0, 8.0, 0)) * c.mass * (0.3 if c.is_boss else 1.0))
+				fx.sparks(c.center(), 40)
+				Sfx.play("crunch", c.global_position, 4.0)
+				if c.is_player:
+					shake(0.8)
+
+# ------------------------------------------------------------------ pickups
+
+func nearest_pad(pos: Vector3, types: Array):
+	var best = null
+	var bd := 1e9
+	for p in arena.pads:
+		if p.t > 0.0 or not (p.type in types):
+			continue
+		var d: float = p.pos.distance_to(pos)
+		if d < bd:
+			bd = d
+			best = p
+	return best
+
+func _update_pickups() -> void:
+	for c in cars:
+		if c.dead or c.minion or c.is_boss:
+			continue
+		for p in arena.pads:
+			if p.t > 0.0:
+				continue
+			if Vector2(c.global_position.x - p.pos.x, c.global_position.z - p.pos.z).length() > 3.4:
+				continue
+			if absf(c.global_position.y - p.pos.y) > 4.0:
+				continue
+			if _give(c, p.type):
+				p.t = 14.0 if p.type == "health" else 8.0
+				p.item.visible = false
+				p.light.visible = false
+		for d in drops:
+			if d.taken:
+				continue
+			if c.global_position.distance_to(d.pos) < 3.0 and _give(c, d.type):
+				d.taken = true
+				d.node.queue_free()
+	var keep := []
+	for d in drops:
+		if d.taken:
+			continue
+		d.life -= get_physics_process_delta_time()
+		d.node.rotation.y += 0.05
+		if d.life <= 0.0:
+			d.node.queue_free()
+			continue
+		keep.append(d)
+	drops = keep
+
+func _give(c: Car, type: String) -> bool:
+	var took := false
+	match type:
+		"health":
+			if c.hp < c.max_hp:
+				c.heal(c.max_hp * 0.4)
+				took = true
+				if c.is_player:
+					hud.toast("ARMOR REPAIRED")
+		"turbo":
+			if c.boost < 99.0 or c.energy < 99.0:
+				c.boost = 100.0
+				c.energy = 100.0
+				took = true
+				if c.is_player:
+					hud.toast("TURBO + ENERGY")
+		_:
+			var w: Dictionary = Data.WEAPONS[type]
+			if c.weapons[type] < 9:
+				c.weapons[type] = mini(c.weapons[type] + w.ammo, 9)
+				took = true
+				if c.is_player:
+					hud.toast(w.name)
+					if c.sel == "special" and c.sig.n < 1:
+						c.sel = type
+	if took:
+		Sfx.play("pickup", c.global_position, 0.0 if c.is_player else -8.0)
+		fx.flash(c.center(), Color(0.6, 1.0, 0.6), 4.0, 10.0)
+	return took
+
+func spawn_drop(pos: Vector3, kind: String) -> void:
+	var type := kind
+	if kind == "weapon":
+		type = ["homing", "homing", "fire", "napalm", "mines", "ricochet", "power"].pick_random()
+	var n := Node3D.new()
+	add_child(n)
+	n.global_position = pos + Vector3(0, 1.4, 0)
+	var col: Color = Data.WEAPONS[type].color if Data.WEAPONS.has(type) else Color(0.2, 1.0, 0.4)
+	arena._pickup_icon(n, type, col)
+	var l := OmniLight3D.new()
+	l.light_color = col
+	l.light_energy = 1.5
+	l.omni_range = 6.0
+	n.add_child(l)
+	drops.append({"pos": pos, "type": type, "node": n, "life": 25.0, "taken": false})
+
+# ------------------------------------------------------------------ rules
+
+func on_player_hit(amount: float) -> void:
+	hud.damage_flash(clampf(amount / 25.0, 0.15, 1.0))
+	shake(clampf(amount / 30.0, 0.1, 0.6))
+
+func on_car_died(c: Car, killer) -> void:
+	c.burst()
+	fx.explosion(c.center(), 2.6 if not c.is_boss else 4.5)
+	fx.explosion(c.center() + Vector3(0, 1.5, 0), 1.2)
+	Sfx.play("explode_big", c.global_position, 6.0)
+	shake_at(c.global_position, 1.0, 80.0)
+	var kname := ""
+	if killer is Car and killer != c:
+		killer.kills += 1
+		killer.sig.n = mini(killer.sig.n + 1, killer.sig.max) if killer.is_player else killer.sig.n
+		kname = killer.display_name()
+	else:
+		kname = "THE ARENA"
+	hud.feed(kname, c.display_name(), killer == player, c == player)
+	if killer == player and not c.is_player:
+		if streak_t > 0.0:
+			streak += 1
+		else:
+			streak = 1
+		streak_t = 5.0
+		var words := ["", "WRECKED " + c.display_name(), "DOUBLE KILL!", "TRIPLE KILL!", "RAMPAGE!", "UNSTOPPABLE!"]
+		hud.big(words[mini(streak, words.size() - 1)], 1.4)
+		hitstop(0.12)
+		shake(1.0)
+		player.sig.n = mini(player.sig.n + 1, player.sig.max)
+		player.heal(15.0)
+		hud.toast("+15 ARMOR")
+	if c == boss:
+		# minions flee the field
+		for o in cars:
+			if o.minion and not o.dead:
+				o.take_damage(9999.0, null, "boss")
+
+func boss_phase(c: Car) -> void:
+	hud.big(c.display_name() + " IS ENRAGED", 1.6)
+	Sfx.play("horn", null, 0.0, 0.8)
+	shake(0.7)
+	for m in c.meshes:
+		pass
+
+func summon_minions(c: Car, n: int) -> void:
+	hud.big("THE WARDEN CALLS FOR HELP", 1.6)
+	Sfx.play("horn", null, 0.0, 1.1)
+	var pool := Data.DRIVER_KEYS.duplicate()
+	pool.erase(player.key)
+	pool.shuffle()
+	for i in n:
+		var a := randf() * TAU
+		var p = Vector3(sin(a), 0, cos(a)) * level.S * 0.75
+		var m := _spawn(pool[i % pool.size()], false, p, 0.5)
+		m.minion = true
+		m.max_hp *= 0.5
+		m.hp = m.max_hp
+		fx.flash(p + Vector3(0, 3, 0), Color(1, 0.7, 0.2), 10.0, 20.0)
+	hud.rebuild_targets()
+
+func toast_world(msg: String) -> void:
+	hud.toast(msg)
+
+func enemies_left() -> int:
+	var n := 0
+	for c in cars:
+		if not c.is_player and not c.dead and not c.minion:
+			n += 1
+	return n
+
+func _check_end() -> void:
+	if player.dead:
+		_end("lose")
+	elif enemies_left() == 0:
+		_end("win")
+
+func _end(r: String) -> void:
+	state = "end"
+	state_t = 0.0
+	result = r
+	Engine.time_scale = 0.4
+	if r == "win":
+		hud.big("VICTORY" if boss == null else "BOSS DESTROYED", 3.0)
+	else:
+		hud.big("WRECKED", 3.0)
+
+
+func hitstop(dur: float) -> void:
+	if state != "play":
+		return
+	Engine.time_scale = 0.04
+	get_tree().create_timer(dur, true, false, true).timeout.connect(func():
+		if state == "play":
+			Engine.time_scale = 1.0)
+
+func drift_reward(c: Car, t: float) -> void:
+	hud.toast("DRIFT  +TURBO" if t < 2.5 else "MEGA DRIFT  +TURBO")
+
+func player_hit_enemy(target: Car, amount: float, kind: String) -> void:
+	hud.hit_marker(kind != "mg" and kind != "burn" and kind != "fire")
+	_dmg_acc[target] = _dmg_acc.get(target, 0.0) + amount
+	if amount >= 8.0 or _dmg_acc[target] >= 12.0:
+		_damage_number(target, _dmg_acc[target], amount >= 8.0)
+		_dmg_acc[target] = 0.0
+	if amount >= 15.0:
+		hitstop(0.05)
+
+func _damage_number(target: Car, amt: float, big: bool) -> void:
+	var l := Label3D.new()
+	l.text = str(int(round(amt)))
+	l.font = UI.title_font()
+	l.font_size = 96 if big else 64
+	l.outline_size = 18
+	l.modulate = Color(1, 0.85, 0.2) if big else Color(1, 1, 1)
+	l.outline_modulate = Color(0.2, 0.05, 0.0)
+	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	l.no_depth_test = true
+	l.pixel_size = 0.012
+	add_child(l)
+	l.global_position = target.center() + Vector3(randf_range(-1, 1), 2.0, randf_range(-1, 1))
+	var tw := create_tween().set_parallel(true)
+	tw.tween_property(l, "global_position", l.global_position + Vector3(0, 3.0, 0), 0.9).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	tw.tween_property(l, "modulate:a", 0.0, 0.9).set_delay(0.3)
+	tw.chain().tween_callback(l.queue_free)

@@ -1,0 +1,653 @@
+extends Node
+## Front end and flow: title, menus, driver select, tournament ladder, results, endings.
+
+var showroom: Showroom
+var match_node: MatchScene
+var ui: CanvasLayer
+var screen: Control
+var sel_idx := 1
+var b_level := 0
+var b_foes := 5
+var args := {}
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	ui = CanvasLayer.new()
+	ui.layer = 10
+	add_child(ui)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--") and "=" in a:
+			args[a.substr(2, a.find("=") - 2)] = a.substr(a.find("=") + 1)
+		elif a.begins_with("--"):
+			args[a.substr(2)] = true
+	if args.has("gfx"):
+		Game.settings.gfx = args.gfx
+	if args.has("auto"):
+		var parts: PackedStringArray = str(args.auto).split(":")
+		var lvl := parts[0]
+		var car := parts[1] if parts.size() > 1 else "viper"
+		var boss := parts[2] if parts.size() > 2 else ""
+		Game.start_battle(car, lvl, 5)
+		_start_match(lvl, car, [] if boss != "" else _pick_foes(5, car), boss)
+	elif args.has("menu"):
+		_title()
+		if str(args.menu) == "select":
+			_select("tour")
+	else:
+		_title()
+	if args.has("shot"):
+		_auto_shots()
+	if args.has("sim"):
+		_sim_log()
+
+# ------------------------------------------------------------------ test hooks
+
+func _auto_shots() -> void:
+	var spec: PackedStringArray = str(args.shot).split(",")
+	var t0 := 0.0
+	for s in spec:
+		var kv := s.split("@")
+		var path := kv[0]
+		var t := float(kv[1]) if kv.size() > 1 else 6.0
+		await get_tree().create_timer(t - t0, true, false, true).timeout
+		t0 = t
+		var img := get_viewport().get_texture().get_image()
+		img.save_png(path)
+		print("SHOT ", path)
+	if args.has("stats") and match_node:
+		print("STATS cars=", match_node.cars.size(), " alive=", match_node.enemies_left(), " player_hp=", match_node.player.hp, " pos=", match_node.player.global_position, " fps=", Engine.get_frames_per_second())
+	get_tree().quit()
+
+func _sim_log() -> void:
+	var t := 0.0
+	var end_t := float(args.sim) if str(args.sim) != "true" else 180.0
+	while t < end_t:
+		var step := 1.0 if args.has("drive") else 5.0
+		await get_tree().create_timer(step, true, false, false).timeout
+		t += step
+		if match_node == null:
+			print("SIM match over at ", t)
+			break
+		var m := match_node
+		var d := 0.0
+		var n := 0
+		var spd := 0.0
+		for c in m.cars:
+			if not c.dead and c != m.player:
+				d += c.global_position.distance_to(m.player.global_position)
+				n += 1
+			if not c.dead:
+				spd += c.speed()
+		if args.has("drive"):
+			print("DRIVE t=%d kmh=%.0f fwd=%.1f up=%.2f contacts=%d ef=%.0f pos=%s" % [t, m.player.speed() * 3.6, m.player.fwd_speed(), m.player.global_basis.y.y, m.player.wheel_nodes.filter(func(w): return w.is_in_contact()).size(), m.player.engine_force, m.player.global_position])
+		if m.boss and OS.has_environment("MM_DEBUG"):
+			print("BOSSDBG ts=", Engine.time_scale, " bpos=", m.boss.global_position.snappedf(0.1), " bup=", snappedf(m.boss.global_basis.y.y, 0.01), " bspd=", snappedf(m.boss.fwd_speed(), 0.1), " thr=", m.boss.inp.throttle, " st=", snappedf(m.boss.inp.steer, 0.1), " ppos=", m.player.global_position.snappedf(0.1), " pai=", m.player.ai.state if m.player.ai else "")
+		print("SIM boss=%s " % (str(int(m.boss.hp)) if m.boss else "-"), "t=%d alive=%d player_hp=%d kills=%d avg_dist=%.0f avg_speed_kmh=%.0f state=%s" % [t, m.enemies_left(), m.player.hp, m.player.kills, d / maxf(1, n), spd / maxf(1, m.cars.size()) * 3.6, m.state])
+	get_tree().quit()
+
+func _menu_shots() -> void:
+	pass
+
+func _process(_dt: float) -> void:
+	if args.has("drive") and match_node and match_node.state == "play":
+		Input.action_press("accelerate")
+		if str(args.drive) == "turn":
+			Input.action_press("steer_left")
+		if str(args.drive) == "boost":
+			Input.action_press("turbo")
+	if args.has("autoplay") and match_node and match_node.player and match_node.player.ai == null:
+		var a := AIDriver.new(match_node.player)
+		match_node.player.ai = a
+		match_node.ais.append(a)
+
+# ------------------------------------------------------------------ screens
+
+func _clear() -> void:
+	if screen:
+		screen.queue_free()
+	screen = UI.full(Control.new())
+	ui.add_child(screen)
+
+func _ensure_showroom() -> void:
+	if showroom == null:
+		showroom = Showroom.new()
+		add_child(showroom)
+	showroom.cam.current = true
+	Sfx.play_music("music_menu")
+
+func _title() -> void:
+	_ensure_showroom()
+	showroom.show_car(Data.DRIVER_KEYS[sel_idx])
+	_clear()
+	var shade := ColorRect.new()
+	UI.full(shade)
+	shade.color = Color(0, 0, 0, 0.0)
+	var g := Gradient.new()
+	g.colors = PackedColorArray([Color(0, 0, 0, 0.85), Color(0, 0, 0, 0.0)])
+	var gt := GradientTexture2D.new()
+	gt.gradient = g
+	gt.fill_from = Vector2(0, 0)
+	gt.fill_to = Vector2(0.75, 0)
+	var tr := TextureRect.new()
+	tr.texture = gt
+	tr.stretch_mode = TextureRect.STRETCH_SCALE
+	UI.full(tr)
+	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	screen.add_child(tr)
+	var v := VBoxContainer.new()
+	v.position = Vector2(90, 90)
+	v.add_theme_constant_override("separation", 12)
+	screen.add_child(v)
+	var t := UI.label("METAL", 130, Color(1, 0.5, 0.1), true, 16)
+	v.add_child(t)
+	var t2 := UI.label("MAYHEM", 130, Color(0.95, 0.92, 0.88), true, 16)
+	t2.position.y -= 40
+	v.add_child(t2)
+	v.add_child(UI.label("THE SCRAP CROWN TOURNAMENT", 30, Color(1, 0.75, 0.4), true, 6))
+	var sp := Control.new()
+	sp.custom_minimum_size = Vector2(0, 30)
+	v.add_child(sp)
+	var b1 := UI.button("TOURNAMENT", 34)
+	b1.pressed.connect(func(): Sfx.play("select"); _select("tour"))
+	v.add_child(b1)
+	var b2 := UI.button("BATTLE", 34)
+	b2.pressed.connect(func(): Sfx.play("select"); _select("battle"))
+	v.add_child(b2)
+	var b3 := UI.button("SETTINGS", 34)
+	b3.pressed.connect(func(): Sfx.play("select"); _settings())
+	v.add_child(b3)
+	var b4 := UI.button("CONTROLS", 34)
+	b4.pressed.connect(func(): Sfx.play("select"); _controls())
+	v.add_child(b4)
+	var b5 := UI.button("QUIT", 34)
+	b5.pressed.connect(func(): get_tree().quit())
+	v.add_child(b5)
+	b1.grab_focus()
+	var foot := UI.label("Endings unlocked: %d / 8      M: mute" % Game.unlocked_endings.size(), 18, Color(0.7, 0.65, 0.6))
+	foot.anchor_top = 1.0
+	foot.anchor_bottom = 1.0
+	foot.offset_top = -50
+	foot.offset_left = 90
+	screen.add_child(foot)
+
+func _back_button(cb: Callable) -> Button:
+	var b := UI.button("BACK", 26)
+	b.custom_minimum_size = Vector2(200, 0)
+	b.pressed.connect(func(): Sfx.play("click"); cb.call())
+	return b
+
+func _select(mode: String) -> void:
+	Game.mode = mode
+	_ensure_showroom()
+	_clear()
+	var key: String = Data.DRIVER_KEYS[sel_idx]
+	var d: Dictionary = Data.DRIVERS[key]
+	showroom.show_car(key)
+	var head := UI.label("CHOOSE YOUR DRIVER" if mode == "tour" else "BATTLE: CHOOSE YOUR CAR", 44, Color(1, 0.55, 0.12), true, 8)
+	head.position = Vector2(60, 40)
+	screen.add_child(head)
+	# info panel
+	var p := UI.panel(Color(0.04, 0.03, 0.03, 0.85))
+	p.position = Vector2(60, 120)
+	p.custom_minimum_size = Vector2(560, 0)
+	screen.add_child(p)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	p.add_child(v)
+	v.add_child(UI.label(d.car, 72, d.glow.lightened(0.15), true, 8))
+	v.add_child(UI.label(d.driver + "   ·   " + d.cls, 24, Color(0.9, 0.85, 0.8), false))
+	var names := ["SPEED", "ARMOR", "HANDLING", "SPECIAL"]
+	var cols := [Color(1, 0.6, 0.1), Color(0.3, 0.9, 0.4), Color(0.3, 0.7, 1.0), Color(0.9, 0.3, 1.0)]
+	for i in 4:
+		var h := HBoxContainer.new()
+		var lb := UI.label(names[i], 20, Color(0.8, 0.8, 0.8), true)
+		lb.custom_minimum_size = Vector2(130, 0)
+		h.add_child(lb)
+		var bar := UI.bar(cols[i], 340, 16)
+		bar.value = d.stats[i] * 100.0
+		h.add_child(bar)
+		v.add_child(h)
+	v.add_child(UI.label("SPECIAL: " + d.sp, 28, Color(1, 0.8, 0.3), true, 4))
+	var spd := UI.label(d.spd, 19, Color(0.9, 0.9, 0.9))
+	spd.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	spd.custom_minimum_size = Vector2(520, 0)
+	v.add_child(spd)
+	var bio := UI.label(d.bio, 18, Color(0.75, 0.72, 0.68))
+	bio.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	bio.custom_minimum_size = Vector2(520, 0)
+	v.add_child(bio)
+	if d.car in Game.unlocked_endings:
+		v.add_child(UI.label("ENDING UNLOCKED", 18, Color(0.4, 1, 0.5), true))
+	# roster strip
+	var strip := HBoxContainer.new()
+	strip.anchor_top = 1.0
+	strip.anchor_bottom = 1.0
+	strip.anchor_left = 0.5
+	strip.anchor_right = 0.5
+	strip.offset_top = -120
+	strip.offset_left = -820
+	strip.offset_right = 820
+	strip.alignment = BoxContainer.ALIGNMENT_CENTER
+	strip.add_theme_constant_override("separation", 8)
+	screen.add_child(strip)
+	var confirm: Button
+	for i in Data.DRIVER_KEYS.size():
+		var k: String = Data.DRIVER_KEYS[i]
+		var b := UI.button(Data.DRIVERS[k].car, 22)
+		b.custom_minimum_size = Vector2(185, 56)
+		if i == sel_idx:
+			b.add_theme_stylebox_override("normal", UI.panel_style(Color(0.5, 0.15, 0.03, 0.95), Data.DRIVERS[k].glow, 3))
+		b.pressed.connect(func():
+			if sel_idx == i:
+				_confirm_driver()
+			else:
+				sel_idx = i
+				Sfx.play("click")
+				_select(mode))
+		strip.add_child(b)
+	var bar2 := HBoxContainer.new()
+	bar2.anchor_left = 1.0
+	bar2.anchor_right = 1.0
+	bar2.anchor_top = 1.0
+	bar2.anchor_bottom = 1.0
+	bar2.offset_left = -560
+	bar2.offset_top = -215
+	bar2.offset_bottom = -145
+	bar2.offset_right = -60
+	bar2.add_theme_constant_override("separation", 12)
+	screen.add_child(bar2)
+	bar2.add_child(_back_button(_title))
+	confirm = UI.button("SELECT  ▶", 30)
+	confirm.custom_minimum_size = Vector2(260, 0)
+	confirm.pressed.connect(_confirm_driver)
+	bar2.add_child(confirm)
+	confirm.grab_focus()
+	var hint := UI.label("◀ ▶  or  A / D  to browse", 18, Color(0.7, 0.7, 0.7))
+	hint.anchor_top = 1.0
+	hint.offset_top = -40
+	hint.anchor_left = 0.5
+	hint.offset_left = -120
+	screen.add_child(hint)
+	screen.set_meta("browse", true)
+
+func _unhandled_input(e: InputEvent) -> void:
+	if screen and screen.has_meta("browse") and match_node == null:
+		if e.is_action_pressed("steer_left"):
+			sel_idx = (sel_idx + Data.DRIVER_KEYS.size() - 1) % Data.DRIVER_KEYS.size()
+			Sfx.play("click")
+			_select(Game.mode)
+		elif e.is_action_pressed("steer_right"):
+			sel_idx = (sel_idx + 1) % Data.DRIVER_KEYS.size()
+			Sfx.play("click")
+			_select(Game.mode)
+	if e.is_action_pressed("mute") and match_node == null:
+		Sfx.toggle_mute()
+
+func _confirm_driver() -> void:
+	Sfx.play("select")
+	var key: String = Data.DRIVER_KEYS[sel_idx]
+	if Game.mode == "tour":
+		Game.start_tournament(key)
+		_stage_intro()
+	else:
+		Game.driver = key
+		_battle_setup()
+
+func _battle_setup() -> void:
+	_ensure_showroom()
+	_clear()
+	var c := CenterContainer.new()
+	UI.full(c)
+	screen.add_child(c)
+	var p := UI.panel(Color(0.04, 0.03, 0.03, 0.9))
+	c.add_child(p)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	p.add_child(v)
+	v.add_child(UI.label("BATTLE SETUP", 56, Color(1, 0.55, 0.12), true, 8))
+	v.add_child(UI.label("ARENA", 22, Color(0.8, 0.8, 0.8), true))
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
+	v.add_child(grid)
+	var first: Button
+	for i in Data.ARENA_ORDER.size():
+		var k: String = Data.ARENA_ORDER[i]
+		var b := UI.button(Data.LEVELS[k].name, 22)
+		b.custom_minimum_size = Vector2(300, 54)
+		if i == b_level:
+			b.add_theme_stylebox_override("normal", UI.panel_style(Color(0.5, 0.15, 0.03, 0.95), Color(1, 0.7, 0.2), 3))
+			first = b
+		b.pressed.connect(func(): b_level = i; Sfx.play("click"); _battle_setup())
+		grid.add_child(b)
+	var fl := UI.label(Data.LEVELS[Data.ARENA_ORDER[b_level]].flavor, 18, Color(0.8, 0.75, 0.7))
+	fl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	fl.custom_minimum_size = Vector2(900, 0)
+	v.add_child(fl)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 12)
+	v.add_child(h)
+	h.add_child(UI.label("OPPONENTS", 22, Color(0.8, 0.8, 0.8), true))
+	var minus := UI.button("–", 26)
+	minus.custom_minimum_size = Vector2(60, 0)
+	minus.pressed.connect(func(): b_foes = maxi(1, b_foes - 1); _battle_setup())
+	h.add_child(minus)
+	h.add_child(UI.label(str(b_foes), 34, Color.WHITE, true))
+	var plus := UI.button("+", 26)
+	plus.custom_minimum_size = Vector2(60, 0)
+	plus.pressed.connect(func(): b_foes = mini(7, b_foes + 1); _battle_setup())
+	h.add_child(plus)
+	h.add_child(UI.label("   DIFFICULTY: " + Game.settings.diff.to_upper(), 22, Color(0.8, 0.8, 0.8), true))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	v.add_child(row)
+	row.add_child(_back_button(func(): _select("battle")))
+	var go := UI.button("FIGHT  ▶", 32)
+	go.pressed.connect(func():
+		Sfx.play("select")
+		var lvl: String = Data.ARENA_ORDER[b_level]
+		var boss := ""
+		if lvl == "furnace":
+			boss = "dreadnought"
+		elif lvl == "throne":
+			boss = "warden"
+		Game.start_battle(Game.driver, lvl, b_foes)
+		_start_match(lvl, Game.driver, _pick_foes(b_foes if boss == "" else 0, Game.driver), boss))
+	row.add_child(go)
+	go.grab_focus()
+
+func _settings() -> void:
+	_ensure_showroom()
+	_clear()
+	var c := CenterContainer.new()
+	UI.full(c)
+	screen.add_child(c)
+	var p := UI.panel(Color(0.04, 0.03, 0.03, 0.9))
+	c.add_child(p)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	p.add_child(v)
+	v.add_child(UI.label("SETTINGS", 56, Color(1, 0.55, 0.12), true, 8))
+	var s: Dictionary = Game.settings
+	var bd := UI.button("DIFFICULTY: " + s.diff.to_upper(), 26)
+	bd.pressed.connect(func():
+		var o := ["easy", "normal", "hard"]
+		s.diff = o[(o.find(s.diff) + 1) % 3]
+		Game.save()
+		_settings())
+	v.add_child(bd)
+	var bg := UI.button("GRAPHICS: " + s.gfx.to_upper(), 26)
+	bg.pressed.connect(func():
+		var o := ["high", "medium", "low"]
+		s.gfx = o[(o.find(s.gfx) + 1) % 3]
+		Game.save()
+		_settings())
+	v.add_child(bg)
+	var fs := UI.button("FULLSCREEN: " + ("ON" if DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN else "OFF"), 26)
+	fs.pressed.connect(func():
+		if DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN:
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_MAXIMIZED)
+		else:
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+		_settings())
+	v.add_child(fs)
+	for k in ["music", "sfx"]:
+		var h := HBoxContainer.new()
+		var lb := UI.label(k.to_upper() + " VOLUME", 22, Color(0.85, 0.85, 0.85), true)
+		lb.custom_minimum_size = Vector2(230, 0)
+		h.add_child(lb)
+		var sl := HSlider.new()
+		sl.min_value = 0.0
+		sl.max_value = 1.0
+		sl.step = 0.05
+		sl.value = s[k]
+		sl.custom_minimum_size = Vector2(300, 30)
+		sl.value_changed.connect(func(val):
+			s[k] = val
+			Sfx.apply_volumes()
+			Game.save())
+		h.add_child(sl)
+		v.add_child(h)
+	v.add_child(UI.label("Graphics: HIGH for Apple Silicon Macs, MEDIUM or LOW for older Intel Macs.", 17, Color(0.7, 0.7, 0.7)))
+	var back := _back_button(_title)
+	v.add_child(back)
+	bd.grab_focus()
+
+func _controls() -> void:
+	_clear()
+	var c := CenterContainer.new()
+	UI.full(c)
+	screen.add_child(c)
+	var p := UI.panel(Color(0.04, 0.03, 0.03, 0.92))
+	c.add_child(p)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	p.add_child(v)
+	v.add_child(UI.label("CONTROLS", 56, Color(1, 0.55, 0.12), true, 8))
+	v.add_child(UI.label(Controls.TEXT, 21, Color(0.9, 0.88, 0.85)))
+	v.add_child(UI.label("Pick-ups glow on pads around each arena: missiles, napalm, mines, ricochet bombs,\nhealth wrenches and turbo. Your driver's special recharges over time and on every kill.", 19, Color(0.75, 0.72, 0.68)))
+	var b := _back_button(_title)
+	v.add_child(b)
+	b.grab_focus()
+
+# ------------------------------------------------------------------ tournament
+
+func _stage_intro() -> void:
+	_ensure_showroom()
+	showroom.show_car(Game.driver)
+	_clear()
+	var st: Dictionary = Data.TOURNAMENT[Game.stage]
+	var L: Dictionary = Data.LEVELS[st.level]
+	var bg := ColorRect.new()
+	UI.full(bg)
+	bg.color = Color(0, 0, 0, 0.55)
+	screen.add_child(bg)
+	var c := CenterContainer.new()
+	UI.full(c)
+	screen.add_child(c)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	c.add_child(v)
+	var s1 := UI.label("STAGE %d OF %d" % [Game.stage + 1, Data.TOURNAMENT.size()], 30, Color(1, 0.75, 0.4), true, 6)
+	s1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(s1)
+	var n := UI.label(L.name, 96, Color(1, 0.5, 0.1), true, 12)
+	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(n)
+	var f := UI.label(L.flavor, 22, Color(0.9, 0.86, 0.8))
+	f.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	f.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	f.custom_minimum_size = Vector2(1000, 0)
+	v.add_child(f)
+	var foes: Array = []
+	if st.has("boss"):
+		var B: Dictionary = Data.BOSSES[st.boss]
+		var bl := UI.label("BOSS: " + B.car, 46, Color(1, 0.25, 0.15), true, 8)
+		bl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		v.add_child(bl)
+		var bi := UI.label(B.intro, 20, Color(0.85, 0.8, 0.75))
+		bi.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		v.add_child(bi)
+	else:
+		foes = _pick_foes(st.foes, Game.driver)
+		var names := []
+		for k in foes:
+			names.append(Data.DRIVERS[k].car)
+		var ol := UI.label("OPPONENTS:  " + "  ·  ".join(names), 26, Color(1, 0.4, 0.25), true, 4)
+		ol.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		v.add_child(ol)
+	var lv := UI.label("LIVES: " + "♥ ".repeat(Game.lives), 24, Color(1, 0.3, 0.3), true)
+	lv.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(lv)
+	var go := UI.button("FIGHT  ▶", 34)
+	go.pressed.connect(func():
+		Sfx.play("select")
+		_start_match(st.level, Game.driver, foes, st.get("boss", "")))
+	var hc := HBoxContainer.new()
+	hc.alignment = BoxContainer.ALIGNMENT_CENTER
+	hc.add_child(go)
+	v.add_child(hc)
+	go.grab_focus()
+	if st.has("boss"):
+		Sfx.play("horn", null, -4.0)
+
+func _pick_foes(n: int, exclude: String) -> Array:
+	var pool := Data.DRIVER_KEYS.duplicate()
+	pool.erase(exclude)
+	pool.shuffle()
+	var out := []
+	for i in n:
+		out.append(pool[i % pool.size()])
+	return out
+
+var _last_setup := []
+
+func _start_match(lvl: String, car: String, foes: Array, boss: String) -> void:
+	_last_setup = [lvl, car, foes, boss]
+	_clear()
+	if showroom:
+		showroom.queue_free()
+		showroom = null
+	# loading card while the arena builds
+	var bg := ColorRect.new()
+	UI.full(bg)
+	bg.color = Color(0.02, 0.015, 0.015)
+	screen.add_child(bg)
+	var l := UI.label("LOADING  " + Data.LEVELS[lvl].name, 40, Color(1, 0.55, 0.12), true, 6)
+	l.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	screen.add_child(l)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	match_node = MatchScene.new()
+	add_child(match_node)
+	match_node.setup(lvl, car, foes, boss)
+	match_node.finished.connect(_on_match_finished)
+	match_node.quit_requested.connect(_quit_match)
+	match_node.restart_requested.connect(func():
+		var s := _last_setup
+		_free_match()
+		_start_match(s[0], s[1], s[2], s[3]))
+	screen.queue_free()
+	screen = null
+
+func _free_match() -> void:
+	if match_node:
+		match_node.queue_free()
+		match_node = null
+	Engine.time_scale = 1.0
+	get_tree().paused = false
+
+func _quit_match() -> void:
+	_free_match()
+	_title()
+
+func _on_match_finished(result: String, stats: Dictionary) -> void:
+	if args.has("sim"):
+		print("SIM RESULT ", result, " ", stats)
+		get_tree().quit()
+		return
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_free_match()
+	_ensure_showroom()
+	showroom.show_car(Game.driver)
+	_clear()
+	var bg := ColorRect.new()
+	UI.full(bg)
+	bg.color = Color(0, 0, 0, 0.6)
+	screen.add_child(bg)
+	var c := CenterContainer.new()
+	UI.full(c)
+	screen.add_child(c)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 14)
+	c.add_child(v)
+	var win := result == "win"
+	var head := UI.label("VICTORY" if win else "WRECKED", 120, Color(1, 0.6, 0.1) if win else Color(0.9, 0.15, 0.1), true, 14)
+	head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(head)
+	var st := UI.label("KILLS: %d      TIME: %d:%02d      ARMOR LEFT: %d%%" % [stats.kills, int(stats.time) / 60, int(stats.time) % 60, int(stats.hp * 100)], 26, Color(0.9, 0.88, 0.85), true)
+	st.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(st)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 14)
+	v.add_child(row)
+	if Game.mode == "tour":
+		if win:
+			Game.stage += 1
+			if Game.stage >= Data.TOURNAMENT.size():
+				var b := UI.button("SEE YOUR ENDING  ▶", 30)
+				b.pressed.connect(_ending)
+				row.add_child(b)
+				b.grab_focus()
+			else:
+				var b := UI.button("NEXT STAGE  ▶", 30)
+				b.pressed.connect(_stage_intro)
+				row.add_child(b)
+				b.grab_focus()
+		else:
+			Game.lives -= 1
+			if Game.lives > 0:
+				v.add_child(UI.label("LIVES LEFT: %d" % Game.lives, 28, Color(1, 0.4, 0.3), true))
+				var b := UI.button("RETRY STAGE", 30)
+				b.pressed.connect(_stage_intro)
+				row.add_child(b)
+				b.grab_focus()
+			else:
+				v.add_child(UI.label("TOURNAMENT OVER", 36, Color(1, 0.4, 0.3), true))
+			var q := UI.button("QUIT TO MENU", 30)
+			q.pressed.connect(_title)
+			row.add_child(q)
+			if Game.lives <= 0:
+				q.grab_focus()
+	else:
+		var b := UI.button("PLAY AGAIN", 30)
+		b.pressed.connect(func():
+			var s := _last_setup
+			_start_match(s[0], s[1], _pick_foes(Game.battle_foes, s[1]) if s[3] == "" else [], s[3]))
+		row.add_child(b)
+		var q := UI.button("MENU", 30)
+		q.pressed.connect(_title)
+		row.add_child(q)
+		b.grab_focus()
+
+func _ending() -> void:
+	var d: Dictionary = Data.DRIVERS[Game.driver]
+	if not (d.car in Game.unlocked_endings):
+		Game.unlocked_endings.append(d.car)
+		Game.save()
+	_ensure_showroom()
+	showroom.show_car(Game.driver)
+	_clear()
+	var bg := ColorRect.new()
+	UI.full(bg)
+	bg.color = Color(0, 0, 0, 0.7)
+	screen.add_child(bg)
+	var c := CenterContainer.new()
+	UI.full(c)
+	screen.add_child(c)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 18)
+	c.add_child(v)
+	var t := UI.label(d.driver.to_upper() + " WINS THE SCRAP CROWN", 34, Color(1, 0.75, 0.4), true, 6)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(t)
+	var e := UI.label(d.end[0], 96, Color(1, 0.5, 0.1), true, 12)
+	e.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(e)
+	for i in [1, 2]:
+		var p := UI.label(d.end[i], 24, Color(0.92, 0.9, 0.86))
+		p.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		p.custom_minimum_size = Vector2(1000, 0)
+		p.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		v.add_child(p)
+	var b := UI.button("BACK TO THE GARAGE", 30)
+	b.pressed.connect(_title)
+	var hc := HBoxContainer.new()
+	hc.alignment = BoxContainer.ALIGNMENT_CENTER
+	hc.add_child(b)
+	v.add_child(hc)
+	b.grab_focus()
+	Sfx.play("horn", null, -6.0, 1.2)

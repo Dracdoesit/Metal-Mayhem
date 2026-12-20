@@ -1,0 +1,415 @@
+class_name FX
+extends Node3D
+## Visual effects: explosions, sparks, smoke, fire, flashes, lightning, scorch marks.
+
+static var current: FX
+static var _soft: Texture2D
+static var _puff: Texture2D
+static var _scorch: Texture2D
+static var _pm_cache := {}
+static var _dm_cache := {}
+
+var _lights: Array[OmniLight3D] = []
+var _li := 0
+var quality_high := true
+
+func _ready() -> void:
+	current = self
+	for i in 6:
+		var l := OmniLight3D.new()
+		l.visible = false
+		l.shadow_enabled = false
+		l.omni_attenuation = 1.2
+		add_child(l)
+		_lights.append(l)
+
+static func tex_soft() -> Texture2D:
+	if _soft == null:
+		_soft = load("res://textures/soft.png")
+	return _soft
+
+static func tex_puff() -> Texture2D:
+	if _puff == null:
+		_puff = load("res://textures/puff.png")
+	return _puff
+
+## Billboard draw pass material. blend: "add" or "mix"
+static func draw_mat(blend: String, tex: Texture2D, energy := 1.0) -> StandardMaterial3D:
+	var key := blend + str(tex.resource_path) + str(energy)
+	if _dm_cache.has(key):
+		return _dm_cache[key]
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED if blend == "add" else BaseMaterial3D.SHADING_MODE_PER_VERTEX
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD if blend == "add" else BaseMaterial3D.BLEND_MODE_MIX
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	m.billboard_keep_scale = true
+	m.vertex_color_use_as_albedo = true
+	m.albedo_texture = tex
+	m.albedo_color = Color(energy, energy, energy, 1.0)
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.proximity_fade_enabled = blend == "mix"
+	m.proximity_fade_distance = 1.0
+	if blend == "add":
+		m.emission_enabled = false
+	_dm_cache[key] = m
+	return m
+
+static func gradient(cols: Array, offs: Array = []) -> GradientTexture1D:
+	var g := Gradient.new()
+	var o := offs
+	if o.is_empty():
+		for i in cols.size():
+			o.append(float(i) / float(cols.size() - 1))
+	g.offsets = PackedFloat32Array(o)
+	g.colors = PackedColorArray(cols)
+	var t := GradientTexture1D.new()
+	t.gradient = g
+	return t
+
+static func curve(points: Array) -> CurveTexture:
+	var c := Curve.new()
+	for p in points:
+		c.add_point(p)
+	var t := CurveTexture.new()
+	t.curve = c
+	return t
+
+## Particle process materials, cached by kind.
+static func pmat(kind: String) -> ParticleProcessMaterial:
+	if _pm_cache.has(kind):
+		return _pm_cache[kind]
+	var m := ParticleProcessMaterial.new()
+	match kind:
+		"fireball":
+			m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+			m.emission_sphere_radius = 1.0
+			m.direction = Vector3.UP
+			m.spread = 180.0
+			m.initial_velocity_min = 4.0
+			m.initial_velocity_max = 16.0
+			m.gravity = Vector3(0, 3.0, 0)
+			m.damping_min = 8.0
+			m.damping_max = 14.0
+			m.scale_min = 2.2
+			m.scale_max = 4.0
+			m.scale_curve = curve([Vector2(0, 0.4), Vector2(0.2, 1.0), Vector2(1, 0.6)])
+			m.color_ramp = gradient([Color(2.0, 1.7, 1.2, 1), Color(2.0, 0.8, 0.18, 1), Color(0.9, 0.2, 0.04, 0.8), Color(0.1, 0.05, 0.03, 0.0)], [0.0, 0.18, 0.5, 1.0])
+			m.angle_min = -180.0
+			m.angle_max = 180.0
+		"smoke_big":
+			m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+			m.emission_sphere_radius = 1.5
+			m.direction = Vector3.UP
+			m.spread = 70.0
+			m.initial_velocity_min = 2.0
+			m.initial_velocity_max = 8.0
+			m.gravity = Vector3(0, 2.5, 0)
+			m.damping_min = 2.0
+			m.damping_max = 4.0
+			m.scale_min = 3.0
+			m.scale_max = 5.5
+			m.scale_curve = curve([Vector2(0, 0.5), Vector2(1, 1.6)])
+			m.color_ramp = gradient([Color(0.25, 0.2, 0.17, 0.0), Color(0.16, 0.13, 0.11, 0.75), Color(0.1, 0.09, 0.08, 0.0)], [0.0, 0.15, 1.0])
+			m.angle_min = -180.0
+			m.angle_max = 180.0
+			m.angular_velocity_min = -20.0
+			m.angular_velocity_max = 20.0
+		"sparks":
+			m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+			m.emission_sphere_radius = 0.3
+			m.direction = Vector3.UP
+			m.spread = 80.0
+			m.initial_velocity_min = 8.0
+			m.initial_velocity_max = 26.0
+			m.gravity = Vector3(0, -24, 0)
+			m.scale_min = 0.12
+			m.scale_max = 0.3
+			m.color_ramp = gradient([Color(4, 3.2, 1.6, 1), Color(3, 1.2, 0.2, 1), Color(1, 0.2, 0.0, 0)])
+			m.particle_flag_align_y = true
+		"debris":
+			m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+			m.emission_sphere_radius = 0.8
+			m.direction = Vector3.UP
+			m.spread = 60.0
+			m.initial_velocity_min = 8.0
+			m.initial_velocity_max = 20.0
+			m.gravity = Vector3(0, -24, 0)
+			m.scale_min = 0.3
+			m.scale_max = 0.8
+			m.angular_velocity_min = -400.0
+			m.angular_velocity_max = 400.0
+			m.collision_mode = ParticleProcessMaterial.COLLISION_RIGID
+			m.collision_bounce = 0.3
+			m.collision_friction = 0.6
+		"smoke_trail":
+			m.direction = Vector3.UP
+			m.spread = 25.0
+			m.initial_velocity_min = 0.5
+			m.initial_velocity_max = 1.5
+			m.gravity = Vector3(0, 1.0, 0)
+			m.scale_min = 0.6
+			m.scale_max = 1.0
+			m.scale_curve = curve([Vector2(0, 0.4), Vector2(1, 2.2)])
+			m.color_ramp = gradient([Color(2.5, 1.6, 0.6, 0.9), Color(0.5, 0.45, 0.42, 0.55), Color(0.3, 0.3, 0.3, 0.0)], [0.0, 0.12, 1.0])
+			m.angle_min = -180.0
+			m.angle_max = 180.0
+		"damage_smoke":
+			m.direction = Vector3.UP
+			m.spread = 15.0
+			m.initial_velocity_min = 2.0
+			m.initial_velocity_max = 4.0
+			m.gravity = Vector3(0, 2.0, 0)
+			m.scale_min = 0.8
+			m.scale_max = 1.6
+			m.scale_curve = curve([Vector2(0, 0.4), Vector2(1, 2.5)])
+			m.color_ramp = gradient([Color(0.12, 0.11, 0.1, 0.0), Color(0.1, 0.09, 0.09, 0.6), Color(0.08, 0.08, 0.08, 0.0)], [0.0, 0.1, 1.0])
+			m.angle_min = -180.0
+			m.angle_max = 180.0
+		"flames":
+			m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+			m.emission_sphere_radius = 0.6
+			m.direction = Vector3.UP
+			m.spread = 15.0
+			m.initial_velocity_min = 2.0
+			m.initial_velocity_max = 5.0
+			m.gravity = Vector3(0, 3.0, 0)
+			m.scale_min = 0.8
+			m.scale_max = 1.6
+			m.scale_curve = curve([Vector2(0, 0.6), Vector2(0.3, 1.0), Vector2(1, 0.1)])
+			m.color_ramp = gradient([Color(3, 2.2, 0.8, 1), Color(2.4, 0.7, 0.1, 0.9), Color(0.6, 0.1, 0.02, 0.0)])
+			m.angle_min = -180.0
+			m.angle_max = 180.0
+		"flamethrower":
+			m.direction = Vector3(0, 0, 1)
+			m.spread = 9.0
+			m.initial_velocity_min = 28.0
+			m.initial_velocity_max = 38.0
+			m.gravity = Vector3(0, 4.0, 0)
+			m.damping_min = 6.0
+			m.damping_max = 10.0
+			m.scale_min = 0.8
+			m.scale_max = 1.4
+			m.scale_curve = curve([Vector2(0, 0.3), Vector2(0.5, 1.4), Vector2(1, 2.4)])
+			m.color_ramp = gradient([Color(3, 3, 2.5, 1), Color(3, 1.4, 0.3, 0.9), Color(1.5, 0.3, 0.05, 0.6), Color(0.1, 0.05, 0.05, 0.0)], [0.0, 0.15, 0.6, 1.0])
+			m.angle_min = -180.0
+			m.angle_max = 180.0
+		"boost":
+			m.direction = Vector3(0, 0, -1)
+			m.spread = 6.0
+			m.initial_velocity_min = 6.0
+			m.initial_velocity_max = 10.0
+			m.scale_min = 0.35
+			m.scale_max = 0.6
+			m.scale_curve = curve([Vector2(0, 1.0), Vector2(1, 0.1)])
+			m.color_ramp = gradient([Color(2.5, 2.5, 3.0, 1), Color(0.6, 1.4, 3.0, 0.8), Color(0.2, 0.3, 1.0, 0.0)])
+		"dust":
+			m.direction = Vector3(0, 1, 0)
+			m.spread = 40.0
+			m.initial_velocity_min = 1.0
+			m.initial_velocity_max = 3.0
+			m.gravity = Vector3(0, 0.5, 0)
+			m.scale_min = 0.8
+			m.scale_max = 1.5
+			m.scale_curve = curve([Vector2(0, 0.5), Vector2(1, 2.4)])
+			m.color_ramp = gradient([Color(0.5, 0.45, 0.4, 0.0), Color(0.45, 0.4, 0.36, 0.35), Color(0.4, 0.38, 0.35, 0.0)], [0.0, 0.15, 1.0])
+			m.angle_min = -180.0
+			m.angle_max = 180.0
+		"speed_lines":
+			m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_RING
+			m.emission_ring_axis = Vector3(0, 0, 1)
+			m.emission_ring_radius = 7.0
+			m.emission_ring_inner_radius = 3.5
+			m.emission_ring_height = 1.0
+			m.direction = Vector3(0, 0, 1)
+			m.spread = 0.0
+			m.initial_velocity_min = 60.0
+			m.initial_velocity_max = 80.0
+			m.gravity = Vector3.ZERO
+			m.particle_flag_align_y = true
+			m.color_ramp = gradient([Color(1, 1, 1, 0.0), Color(1, 1, 1, 0.5), Color(1, 1, 1, 0.0)])
+		"weather_embers":
+			m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+			m.emission_box_extents = Vector3(90, 20, 90)
+			m.direction = Vector3.UP
+			m.spread = 30.0
+			m.initial_velocity_min = 1.0
+			m.initial_velocity_max = 3.0
+			m.gravity = Vector3(0.6, 0.6, 0)
+			m.turbulence_enabled = true
+			m.turbulence_noise_strength = 2.0
+			m.scale_min = 0.08
+			m.scale_max = 0.18
+			m.color_ramp = gradient([Color(3, 1.2, 0.3, 0), Color(3, 1.0, 0.2, 1), Color(2, 0.4, 0.05, 0)])
+		"weather_snow":
+			m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+			m.emission_box_extents = Vector3(70, 2, 70)
+			m.direction = Vector3.DOWN
+			m.spread = 10.0
+			m.initial_velocity_min = 3.0
+			m.initial_velocity_max = 5.0
+			m.gravity = Vector3(1.0, -1.0, 0.4)
+			m.turbulence_enabled = true
+			m.turbulence_noise_strength = 1.0
+			m.scale_min = 0.08
+			m.scale_max = 0.16
+			m.color_ramp = gradient([Color(1, 1, 1, 0.9), Color(1, 1, 1, 0.9)])
+		"weather_rain":
+			m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+			m.emission_box_extents = Vector3(60, 2, 60)
+			m.direction = Vector3.DOWN
+			m.spread = 2.0
+			m.initial_velocity_min = 40.0
+			m.initial_velocity_max = 50.0
+			m.gravity = Vector3(2.0, -10.0, 0)
+			m.scale_min = 0.03
+			m.scale_max = 0.05
+			m.particle_flag_align_y = true
+			m.color_ramp = gradient([Color(0.7, 0.8, 1.0, 0.35), Color(0.7, 0.8, 1.0, 0.35)])
+	_pm_cache[kind] = m
+	return m
+
+static func particles(kind: String, amount: int, lifetime: float, blend: String, tex: Texture2D, quad := 1.0, one_shot := false, energy := 1.0) -> GPUParticles3D:
+	var p := GPUParticles3D.new()
+	p.process_material = pmat(kind)
+	p.amount = amount
+	p.lifetime = lifetime
+	p.one_shot = one_shot
+	p.explosiveness = 1.0 if one_shot else 0.0
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	p.visibility_aabb = AABB(Vector3(-40, -10, -40), Vector3(80, 50, 80))
+	var q := QuadMesh.new()
+	q.size = Vector2(quad, quad)
+	q.material = draw_mat(blend, tex, energy)
+	p.draw_pass_1 = q
+	return p
+
+func _oneshot(p: GPUParticles3D, pos: Vector3, life: float) -> void:
+	add_child(p)
+	p.global_position = pos
+	p.emitting = true
+	get_tree().create_timer(life + 0.5, false).timeout.connect(p.queue_free)
+
+func flash(pos: Vector3, color: Color, energy := 8.0, rng := 18.0, dur := 0.35) -> void:
+	var l := _lights[_li]
+	_li = (_li + 1) % _lights.size()
+	l.global_position = pos
+	l.light_color = color
+	l.omni_range = rng
+	l.light_energy = energy
+	l.visible = true
+	var tw := create_tween()
+	tw.tween_property(l, "light_energy", 0.0, dur)
+	tw.tween_callback(func(): l.visible = false)
+
+func explosion(pos: Vector3, size := 1.0, color := Color(1.0, 0.55, 0.2)) -> void:
+	var fb := particles("fireball", int(24 * size) + 8, 0.9, "add", tex_puff(), 1.6 * size, true)
+	_oneshot(fb, pos, 0.9)
+	if quality_high or size > 1.2:
+		var sm := particles("smoke_big", int(16 * size) + 6, 3.2, "mix", tex_puff(), 1.5 * size, true)
+		_oneshot(sm, pos + Vector3(0, 0.6, 0), 3.2)
+	sparks(pos, int(40 * size))
+	if size >= 1.0:
+		var db := particles("debris", int(10 * size), 2.2, "mix", tex_soft(), 0.4, true)
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.5, 0.25, 0.4)
+		bm.material = MK.metal(Color(0.12, 0.11, 0.1), 0.7)
+		db.draw_pass_1 = bm
+		db.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		_oneshot(db, pos, 2.2)
+	flash(pos + Vector3(0, 1.5, 0), color, 6.0 * size, 14.0 + 10.0 * size, 0.5)
+	shockwave(pos, 6.0 * size + 4.0, color)
+	scorch(pos, 3.0 + 2.5 * size)
+
+func sparks(pos: Vector3, n := 20, color := Color(1, 0.7, 0.3)) -> void:
+	var sp := particles("sparks", maxi(4, n), 0.7, "add", tex_soft(), 1.0, true, 1.5)
+	var q := sp.draw_pass_1 as QuadMesh
+	q.size = Vector2(0.12, 0.7)
+	_oneshot(sp, pos, 0.7)
+
+func puff(pos: Vector3, size := 1.0) -> void:
+	var sm := particles("dust", 6, 1.2, "mix", tex_puff(), 1.2 * size, true)
+	_oneshot(sm, pos, 1.2)
+
+func shockwave(pos: Vector3, radius: float, color: Color) -> void:
+	var mi := MeshInstance3D.new()
+	var t := TorusMesh.new()
+	t.inner_radius = 0.93
+	t.outer_radius = 1.0
+	t.rings = 40
+	t.ring_segments = 6
+	mi.mesh = t
+	var m := MK.additive(color, 1.1)
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	mi.global_position = pos + Vector3(0, 0.3, 0)
+	mi.scale = Vector3(1, 0.12, 1)
+	var tw := create_tween().set_parallel(true)
+	tw.tween_property(mi, "scale", Vector3(radius, 0.2, radius), 0.45).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	tw.tween_property(m, "albedo_color:a", 0.0, 0.45)
+	tw.chain().tween_callback(mi.queue_free)
+
+func scorch(pos: Vector3, size: float) -> void:
+	if _scorch == null:
+		_scorch = load("res://textures/scorch.png")
+	var d := Decal.new()
+	d.texture_albedo = _scorch
+	d.size = Vector3(size * 2, 4.0, size * 2)
+	d.albedo_mix = 0.85
+	d.upper_fade = 0.3
+	d.lower_fade = 0.3
+	add_child(d)
+	d.global_position = pos
+	d.rotation.y = randf() * TAU
+	var tw := create_tween()
+	tw.tween_interval(25.0)
+	tw.tween_property(d, "modulate:a", 0.0, 4.0)
+	tw.tween_callback(d.queue_free)
+
+func bolt(a: Vector3, b: Vector3, color := Color(0.6, 0.9, 1.0)) -> void:
+	var n := 9
+	var pts := []
+	for i in n + 1:
+		var t := float(i) / n
+		var j := 0.0 if i == 0 or i == n else 1.6
+		pts.append(a.lerp(b, t) + Vector3(randf_range(-j, j), randf_range(-j, j) * 0.6, randf_range(-j, j)))
+	var holder := Node3D.new()
+	add_child(holder)
+	var m := MK.glow(color, 9.0)
+	for i in n:
+		var seg := CarModels.tube(holder, pts[i], pts[i + 1], 0.09, m)
+		seg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	flash((a + b) / 2.0, color, 6.0, 20.0, 0.25)
+	get_tree().create_timer(0.22, false).timeout.connect(holder.queue_free)
+
+## Persistent emitters attached to cars/projectiles.
+static func trail(color := Color(1, 0.6, 0.2), size := 1.0) -> GPUParticles3D:
+	var p := particles("smoke_trail", 48, 1.4, "mix", tex_puff(), 0.9 * size)
+	p.local_coords = false
+	return p
+
+static func damage_smoke() -> GPUParticles3D:
+	var p := particles("damage_smoke", 26, 2.2, "mix", tex_puff(), 1.0)
+	p.local_coords = false
+	return p
+
+static func flames(size := 1.0) -> GPUParticles3D:
+	var p := particles("flames", 26, 0.8, "add", tex_puff(), 1.2 * size)
+	p.local_coords = false
+	return p
+
+static func flamethrower() -> GPUParticles3D:
+	var p := particles("flamethrower", 90, 0.75, "add", tex_puff(), 1.4)
+	p.local_coords = false
+	return p
+
+static func boost_flame() -> GPUParticles3D:
+	var p := particles("boost", 24, 0.25, "add", tex_soft(), 0.7, false, 1.5)
+	p.local_coords = true
+	return p
+
+static func dust() -> GPUParticles3D:
+	var p := particles("dust", 30, 1.4, "mix", tex_puff(), 1.4)
+	p.local_coords = false
+	return p

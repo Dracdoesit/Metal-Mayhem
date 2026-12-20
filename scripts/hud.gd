@@ -1,0 +1,397 @@
+class_name HUD
+extends CanvasLayer
+## In-match heads-up display: armor, turbo, energy, weapons, radar, kill feed, boss bar, pause menu.
+
+signal resume
+signal restart
+signal quit
+
+var M: MatchScene
+var root: Control
+var hp_bar: ProgressBar
+var hp_num: Label
+var boost_bar: ProgressBar
+var en_bar: ProgressBar
+var name_lbl: Label
+var sig_lbl: Label
+var wname: Label
+var wammo: Label
+var wcells := {}
+var enemies_lbl: Label
+var stage_lbl: Label
+var speed_lbl: Label
+var feed_box: VBoxContainer
+var toast_lbl: Label
+var big_lbl: Label
+var count_lbl: Label
+var boss_box: Control
+var boss_bar: ProgressBar
+var boss_name: Label
+var radar: Radar
+var vignette: ColorRect
+var reticle: Control
+var pause_box: Control
+var status_lbl: Label
+var combo_lbl: Label
+var _toast_t := 0.0
+var _big_t := 0.0
+var _dmg := 0.0
+var _last_count := -1
+var hitm: Control
+var _hit_t := 0.0
+var _hit_big := false
+
+const ICONS := {"special": "★", "homing": "H", "fire": "F", "power": "P", "napalm": "N", "mines": "M", "ricochet": "R"}
+
+func _ready() -> void:
+	layer = 5
+	process_mode = Node.PROCESS_MODE_ALWAYS
+
+func bind(m: MatchScene) -> void:
+	M = m
+	root = UI.full(Control.new())
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(root)
+	# damage vignette
+	vignette = ColorRect.new()
+	UI.full(vignette)
+	var sh := Shader.new()
+	sh.code = "shader_type canvas_item; uniform float amt = 0.0; uniform vec3 col : source_color = vec3(0.8,0.05,0.02);\nvoid fragment(){ vec2 d = UV - 0.5; float r = dot(d,d)*2.2; COLOR = vec4(col, smoothstep(0.25, 1.0, r) * amt); }"
+	var sm := ShaderMaterial.new()
+	sm.shader = sh
+	vignette.material = sm
+	vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(vignette)
+	_status_panel()
+	_weapon_panel()
+	_top()
+	radar = Radar.new()
+	radar.M = m
+	radar.custom_minimum_size = Vector2(230, 230)
+	radar.size = Vector2(230, 230)
+	radar.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	radar.position = Vector2(-250, 20)
+	radar.anchor_left = 1.0
+	radar.anchor_right = 1.0
+	radar.offset_left = -250
+	radar.offset_right = -20
+	radar.offset_top = 20
+	radar.offset_bottom = 250
+	root.add_child(radar)
+	feed_box = VBoxContainer.new()
+	feed_box.anchor_left = 1.0
+	feed_box.anchor_right = 1.0
+	feed_box.offset_left = -420
+	feed_box.offset_right = -20
+	feed_box.offset_top = 265
+	feed_box.alignment = BoxContainer.ALIGNMENT_BEGIN
+	feed_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(feed_box)
+	toast_lbl = UI.label("", 34, Color(1, 0.85, 0.4), true, 8)
+	toast_lbl.anchor_left = 0.0
+	toast_lbl.anchor_right = 1.0
+	toast_lbl.anchor_top = 0.62
+	toast_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	root.add_child(toast_lbl)
+	big_lbl = UI.label("", 92, Color(1, 0.55, 0.12), true, 14)
+	big_lbl.anchor_left = 0.0
+	big_lbl.anchor_right = 1.0
+	big_lbl.anchor_top = 0.3
+	big_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	big_lbl.pivot_offset = Vector2(800, 50)
+	root.add_child(big_lbl)
+	count_lbl = UI.label("", 180, Color(1, 0.9, 0.6), true, 18)
+	count_lbl.anchor_left = 0.0
+	count_lbl.anchor_right = 1.0
+	count_lbl.anchor_top = 0.36
+	count_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	root.add_child(count_lbl)
+	combo_lbl = UI.label("", 22, Color(0.6, 0.9, 1.0), true, 6)
+	combo_lbl.anchor_left = 0.5
+	combo_lbl.anchor_top = 0.7
+	combo_lbl.offset_left = -100
+	combo_lbl.offset_right = 100
+	combo_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	root.add_child(combo_lbl)
+	hitm = Control.new()
+	hitm.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hitm.set_anchors_preset(Control.PRESET_CENTER)
+	hitm.draw.connect(_draw_hitm)
+	root.add_child(hitm)
+	reticle = Reticle.new()
+	reticle.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(reticle)
+	_pause_menu()
+
+func _status_panel() -> void:
+	var p := UI.panel()
+	p.position = Vector2(24, 20)
+	root.add_child(p)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 4)
+	p.add_child(v)
+	var car: Car = M.player
+	name_lbl = UI.label(car.def.car + "  ·  " + car.def.driver, 26, car.def.glow.lightened(0.2), true, 4)
+	v.add_child(name_lbl)
+	var h1 := HBoxContainer.new()
+	v.add_child(h1)
+	h1.add_child(UI.label("ARMOR", 16, Color(0.8, 0.8, 0.8), false))
+	hp_bar = UI.bar(Color(0.2, 0.95, 0.35), 290, 22)
+	h1.add_child(hp_bar)
+	hp_num = UI.label("100", 20, Color.WHITE, true)
+	h1.add_child(hp_num)
+	var h2 := HBoxContainer.new()
+	v.add_child(h2)
+	h2.add_child(UI.label("TURBO", 16, Color(0.8, 0.8, 0.8), false))
+	boost_bar = UI.bar(Color(0.25, 0.6, 1.0), 290, 12)
+	h2.add_child(boost_bar)
+	var h3 := HBoxContainer.new()
+	v.add_child(h3)
+	h3.add_child(UI.label("ENERGY", 16, Color(0.8, 0.8, 0.8), false))
+	en_bar = UI.bar(Color(0.9, 0.3, 1.0), 282, 10)
+	h3.add_child(en_bar)
+	status_lbl = UI.label("", 18, Color(0.6, 0.9, 1.0), true)
+	v.add_child(status_lbl)
+
+func _weapon_panel() -> void:
+	var p := UI.panel()
+	p.anchor_left = 0.5
+	p.anchor_right = 0.5
+	p.anchor_top = 1.0
+	p.anchor_bottom = 1.0
+	p.offset_left = -330
+	p.offset_right = 330
+	p.offset_top = -128
+	p.offset_bottom = -20
+	root.add_child(p)
+	var v := VBoxContainer.new()
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	p.add_child(v)
+	var top := HBoxContainer.new()
+	top.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(top)
+	wname = UI.label("", 28, Color(1, 0.8, 0.3), true, 4)
+	top.add_child(wname)
+	wammo = UI.label("", 26, Color.WHITE, true, 4)
+	top.add_child(wammo)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 8)
+	v.add_child(row)
+	for w in Data.WEAPON_ORDER:
+		var cell := PanelContainer.new()
+		cell.custom_minimum_size = Vector2(72, 44)
+		cell.add_theme_stylebox_override("panel", UI.panel_style(Color(0.1, 0.08, 0.07, 0.8), Color(0.3, 0.25, 0.2), 1))
+		var hb := HBoxContainer.new()
+		hb.alignment = BoxContainer.ALIGNMENT_CENTER
+		cell.add_child(hb)
+		var col: Color = Color(1, 0.8, 0.2) if w == "special" else Data.WEAPONS[w].color
+		hb.add_child(UI.label(ICONS[w], 24, col, true, 3))
+		var n := UI.label("", 20, Color.WHITE, true, 3)
+		hb.add_child(n)
+		row.add_child(cell)
+		wcells[w] = {"cell": cell, "n": n, "col": col, "on": UI.panel_style(Color(0.35, 0.12, 0.03, 0.9), col, 3), "off": cell.get_theme_stylebox("panel"), "state": false}
+	speed_lbl = UI.label("0", 46, Color(1, 1, 1, 0.9), true, 6)
+	speed_lbl.anchor_left = 1.0
+	speed_lbl.anchor_right = 1.0
+	speed_lbl.anchor_top = 1.0
+	speed_lbl.anchor_bottom = 1.0
+	speed_lbl.offset_left = -260
+	speed_lbl.offset_right = -40
+	speed_lbl.offset_top = -100
+	speed_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	root.add_child(speed_lbl)
+
+func _top() -> void:
+	var p := UI.panel()
+	p.anchor_left = 0.5
+	p.anchor_right = 0.5
+	p.offset_left = -200
+	p.offset_right = 200
+	p.offset_top = 20
+	root.add_child(p)
+	var v := VBoxContainer.new()
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	p.add_child(v)
+	stage_lbl = UI.label(M.level.name, 18, Color(0.85, 0.75, 0.6), true)
+	stage_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(stage_lbl)
+	enemies_lbl = UI.label("", 30, Color(1, 0.45, 0.2), true, 4)
+	enemies_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(enemies_lbl)
+	boss_box = VBoxContainer.new()
+	boss_box.anchor_left = 0.5
+	boss_box.anchor_right = 0.5
+	boss_box.offset_left = -420
+	boss_box.offset_right = 420
+	boss_box.offset_top = 130
+	boss_box.visible = false
+	root.add_child(boss_box)
+	boss_name = UI.label("", 30, Color(1, 0.3, 0.15), true, 6)
+	boss_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	boss_box.add_child(boss_name)
+	boss_bar = UI.bar(Color(0.95, 0.15, 0.1), 840, 20)
+	boss_box.add_child(boss_bar)
+
+func _pause_menu() -> void:
+	pause_box = UI.full(ColorRect.new())
+	(pause_box as ColorRect).color = Color(0, 0, 0, 0.6)
+	pause_box.visible = false
+	root.add_child(pause_box)
+	var c := CenterContainer.new()
+	UI.full(c)
+	pause_box.add_child(c)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 14)
+	c.add_child(v)
+	var t := UI.label("PAUSED", 80, Color(1, 0.55, 0.12), true, 10)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(t)
+	var b1 := UI.button("RESUME")
+	b1.pressed.connect(func(): resume.emit())
+	v.add_child(b1)
+	var b2 := UI.button("RESTART MATCH")
+	b2.pressed.connect(func(): restart.emit())
+	v.add_child(b2)
+	var b3 := UI.button("QUIT TO MENU")
+	b3.pressed.connect(func(): quit.emit())
+	v.add_child(b3)
+	var help := UI.label(Controls.TEXT, 16, Color(0.8, 0.8, 0.8))
+	v.add_child(help)
+
+func show_pause(on: bool) -> void:
+	pause_box.visible = on
+	if on:
+		(pause_box.get_child(0).get_child(0).get_child(1) as Button).grab_focus()
+
+func show_boss(c: Car) -> void:
+	boss_box.visible = true
+	boss_name.text = c.def.car
+
+func rebuild_targets() -> void:
+	pass
+
+func tick(dt: float) -> void:
+	var p := M.player
+	hp_bar.value = p.hp / p.max_hp * 100.0
+	var r := p.hp / p.max_hp
+	(hp_bar.get_theme_stylebox("fill") as StyleBoxFlat).bg_color = Color(0.2, 0.95, 0.35).lerp(Color(1, 0.15, 0.05), 1.0 - r) if r > 0.25 else Color(1, 0.1, 0.05) * (0.7 + 0.3 * sin(Time.get_ticks_msec() * 0.015))
+	hp_num.text = str(int(ceil(p.hp)))
+	boost_bar.value = p.boost
+	en_bar.value = p.energy
+	var st := []
+	if p.frozen > 0.0:
+		st.append("FROZEN")
+	if p.burn > 0.0:
+		st.append("BURNING")
+	if p.stun > 0.0:
+		st.append("SHORTED")
+	if p.cloak > 0.0:
+		st.append("CLOAKED")
+	if p.shield > 0.0:
+		st.append("SHIELD")
+	status_lbl.text = "  ".join(st)
+	var w := p.sel
+	if w == "special":
+		wname.text = p.def.sp + "  "
+		wammo.text = ("x" + str(p.sig.n)) if p.sig.n > 0 else ("CHARGING " + str(int(p.sig.t / 16.0 * 100.0)) + "%")
+	else:
+		wname.text = Data.WEAPONS[w].name + "  "
+		wammo.text = "x" + str(p.weapons[w])
+	for k in wcells:
+		var n: int = p.sig.n if k == "special" else p.weapons[k]
+		var c: Dictionary = wcells[k]
+		c.n.text = str(n) if n > 0 else ""
+		c.cell.modulate = Color(1, 1, 1, 1.0 if n > 0 else 0.35)
+		if c.state != (k == w):
+			c.state = k == w
+			c.cell.add_theme_stylebox_override("panel", c.on if c.state else c.off)
+	var left := M.enemies_left()
+	enemies_lbl.text = ("BOSS" if M.boss and not M.boss.dead else str(left) + (" ENEMY LEFT" if left == 1 else " ENEMIES LEFT"))
+	speed_lbl.text = str(int(absf(p.fwd_speed()) * 3.6)) + " KM/H"
+	if M.boss:
+		boss_bar.value = M.boss.hp / M.boss.max_hp * 100.0
+		boss_box.visible = not M.boss.dead
+	# combo buffer
+	combo_lbl.text = " ".join(M.combo_buf.split("")) if M.combo_buf != "" else ""
+	# timers
+	if _toast_t > 0.0:
+		_toast_t -= dt
+		toast_lbl.modulate.a = clampf(_toast_t * 3.0, 0.0, 1.0)
+	if _big_t > 0.0:
+		_big_t -= dt
+		big_lbl.modulate.a = clampf(_big_t * 2.5, 0.0, 1.0)
+	if count_lbl.modulate.a > 0.0:
+		count_lbl.modulate.a = maxf(0.0, count_lbl.modulate.a - dt * 1.2)
+	_dmg = maxf(0.0, _dmg - dt * 1.5)
+	var low := (1.0 - r) * 0.35 if r < 0.35 else 0.0
+	(vignette.material as ShaderMaterial).set_shader_parameter("amt", clampf(_dmg + low, 0.0, 1.0))
+	# lock-on reticle
+	var lk: Car = null
+	if not p.dead and (w == "homing" or w == "power" or (w == "special" and p.key in ["viper", "mortician", "goliath"])):
+		lk = M.forward_target(p, 0.9, 150.0)
+	if lk == null and not p.dead:
+		lk = M.forward_target(p, 0.22, 110.0)
+	(reticle as Reticle).set_target(lk, M.cam, w != "special" and lk != null and (w == "homing" or w == "power"))
+	radar.queue_redraw()
+	if _hit_t > 0.0:
+		_hit_t -= dt
+		hitm.queue_redraw()
+
+func hit_marker(big: bool) -> void:
+	_hit_t = 0.18 if not big else 0.3
+	_hit_big = big
+	Sfx.play("click", null, -14.0 if not big else -4.0, 2.2 if not big else 1.4)
+	hitm.queue_redraw()
+
+func _draw_hitm() -> void:
+	if _hit_t <= 0.0:
+		return
+	var s := 14.0 if not _hit_big else 22.0
+	var col := Color(1, 1, 1, clampf(_hit_t * 6.0, 0.0, 1.0)) if not _hit_big else Color(1, 0.3, 0.1, clampf(_hit_t * 5.0, 0.0, 1.0))
+	var c := Vector2(0, -60)
+	for d in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
+		hitm.draw_line(c + d * s * 0.5, c + d * s * 1.3, col, 3.0)
+
+func toast(msg: String) -> void:
+	toast_lbl.text = msg
+	_toast_t = 1.6
+	toast_lbl.modulate.a = 1.0
+
+func big(msg: String, dur := 1.2) -> void:
+	big_lbl.text = msg
+	_big_t = dur
+	big_lbl.modulate.a = 1.0
+	big_lbl.scale = Vector2(1.3, 1.3)
+	var tw := create_tween()
+	tw.tween_property(big_lbl, "scale", Vector2.ONE, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+func countdown(n: int) -> void:
+	if n == _last_count:
+		return
+	_last_count = n
+	count_lbl.text = str(n)
+	count_lbl.modulate.a = 1.0
+	Sfx.play("select", null, -2.0, 0.8 + n * 0.1)
+
+func weapon_fired(_w: String) -> void:
+	pass
+
+func damage_flash(a: float) -> void:
+	_dmg = minf(1.0, _dmg + a * 0.7)
+
+func feed(killer: String, victim: String, by_player: bool, of_player: bool) -> void:
+	var p := UI.panel(Color(0.05, 0.04, 0.04, 0.75), Color(1, 0.4, 0.1, 0.8) if by_player else Color(0.4, 0.4, 0.4, 0.5))
+	var hb := HBoxContainer.new()
+	p.add_child(hb)
+	hb.add_child(UI.label(killer, 20, Color(1, 0.8, 0.3) if by_player else Color(0.9, 0.9, 0.9), true))
+	hb.add_child(UI.label("  ✖  ", 20, Color(1, 0.3, 0.1), true))
+	hb.add_child(UI.label(victim, 20, Color(1, 0.3, 0.2) if of_player else Color(0.9, 0.9, 0.9), true))
+	feed_box.add_child(p)
+	while feed_box.get_child_count() > 5:
+		feed_box.get_child(0).queue_free()
+		feed_box.remove_child(feed_box.get_child(0))
+	var tw := create_tween()
+	tw.tween_interval(6.0)
+	tw.tween_property(p, "modulate:a", 0.0, 1.0)
+	tw.tween_callback(p.queue_free)
