@@ -20,6 +20,7 @@ var _wobble := 0.0
 var trail2: GPUParticles3D
 var _phase := 0.0
 var _spin := Vector3.ZERO
+var los := true          # clear line to the target at launch (same road)
 
 static var _mesh_cache := {}
 
@@ -202,10 +203,11 @@ func _physics_process(dt: float) -> void:
 			var turn: float = P.turn * (clampf(age / 0.35, 0.6, 1.0) if kind == "homing" else 1.0) * (1.0 + clampf((25.0 - dist) / 10.0, 0.0, 2.0))
 			if is_instance_valid(shooter) and not shooter.is_player and kind in ["homing", "fire", "power"]:
 				turn *= 0.55     # enemy missiles stay dodgeable
+			if not los:
+				turn *= 0.45     # round the corner: it tries, but buildings get in the way
 			var nd := cur.slerp(to_t, clampf(turn * dt, 0.0, 1.0)).normalized()
 			_speed = minf(P.max, _speed + 40.0 * dt)
 			vel = nd * _speed
-			_avoid(from, dt, dist)
 		else:
 			_speed = minf(P.max, _speed + 30.0 * dt)
 			vel = vel.normalized() * _speed

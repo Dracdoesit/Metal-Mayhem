@@ -59,6 +59,8 @@ var _sig_last := 1
 var mission := {}
 var m_time := 0.0
 var marked: Array[Car] = []
+var air := {"flights": 0, "longest": 0.0, "vy": 0.0}   # test stats: how often cars leave the ground
+var _air_t := {}
 
 func setup(lvl: String, player_key: String, foe_keys: Array, boss_key := "") -> void:
 	current = self
@@ -248,6 +250,24 @@ func _physics_process(dt: float) -> void:
 	_update_fires(dt)
 	_update_pickups()
 	streak_t -= dt
+	for c in cars:
+		if c.dead:
+			continue
+		air.vy = maxf(air.vy, c.linear_velocity.y)
+		if not c.grounded:
+			if _air_t.get(c, 0.0) == 0.0:
+				_air_t[str(c.get_instance_id())] = [c.global_position.y, c.global_position.y]
+			_air_t[c] = _air_t.get(c, 0.0) + dt
+			var rec: Array = _air_t[str(c.get_instance_id())]
+			rec[1] = maxf(rec[1], c.global_position.y)
+		elif _air_t.get(c, 0.0) > 0.0:
+			if _air_t[c] > 1.2:
+				air.flights += 1
+				var rec: Array = _air_t[str(c.get_instance_id())]
+				if OS.get_cmdline_user_args().has("--air"):
+					print("FLIGHT ", c.key, " t=%.1f start_y=%.1f peak_y=%.1f land_y=%.1f up=%.2f" % [_air_t[c], rec[0], rec[1], c.global_position.y, c.global_basis.y.y])
+			air.longest = maxf(air.longest, _air_t[c])
+			_air_t[c] = 0.0
 	if not mission.is_empty():
 		_mission_tick(dt)
 	if streak_t <= 0.0 and mult > 1.0:
@@ -547,6 +567,12 @@ func missile_target(c: Car, cone: float, rng: float) -> Car:
 		t = nearest_enemy(c, rng * 0.6)
 	return t
 
+## True when nothing solid (buildings, walls, terrain) is between a point and a car.
+func clear_line(from: Vector3, t: Car) -> bool:
+	var q := PhysicsRayQueryParameters3D.create(from, t.center(), 1)
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	return hit.is_empty() or hit.collider is Car
+
 ## Launch direction: straight at the target's lead point when there is one, else ahead.
 func _aim_dir(from: Vector3, t: Car, f: Vector3) -> Vector3:
 	if t == null:
@@ -560,7 +586,7 @@ func _aim_dir(from: Vector3, t: Car, f: Vector3) -> Vector3:
 ## Test hook (--hittest): place an enemy at set spots in front of the player and fire each
 ## missile type at it, printing the hit rate.
 func hit_test(kinds: Array) -> void:
-	var cases := [[25.0, 0.0, false], [50.0, 0.0, false], [90.0, 0.0, false], [40.0, 0.35, false], [60.0, -0.5, false], [45.0, 0.0, true], [70.0, 0.25, true]]
+	var cases := [[25.0, 0.0, false], [50.0, 0.0, false], [90.0, 0.0, false], [120.0, 0.0, false], [35.0, 0.0, true], [65.0, 0.0, true], [40.0, 0.35, false], [60.0, -0.5, false], [55.0, 0.9, false], [70.0, -1.1, false], [80.0, 0.7, true]]
 	var foe: Car = null
 	for c in cars:
 		if c != player and not c.is_boss:
@@ -578,7 +604,6 @@ func hit_test(kinds: Array) -> void:
 			o.freeze(999.0)
 	var total := {}
 	for k in kinds:
-		var hits := 0
 		for cs in cases:
 			player.linear_velocity = Vector3.ZERO
 			player.angular_velocity = Vector3.ZERO
@@ -593,6 +618,7 @@ func hit_test(kinds: Array) -> void:
 			foe.linear_velocity = (player.global_basis.x * 14.0) if cs[2] else Vector3.ZERO
 			await get_tree().create_timer(0.3).timeout
 			var hp0 := foe.hp
+			var seen := clear_line(player.center() + Vector3(0, 1, 0), foe)
 			player.weapons[k] = 5
 			player.sel = k
 			player.sp_cd = 0.0
@@ -602,10 +628,14 @@ func hit_test(kinds: Array) -> void:
 					foe.linear_velocity = foe.linear_velocity.normalized() * 14.0 if foe.linear_velocity.length() > 1.0 else player.global_basis.x * 14.0
 				await get_tree().create_timer(0.1).timeout
 			var hit := foe.hp < hp0 - 5.0
+			var tag := "clear" if seen else "blocked"
+			var key: String = k + "_" + tag
+			if not total.has(key):
+				total[key] = [0, 0]
+			total[key][1] += 1
 			if hit:
-				hits += 1
-			print("HITTEST ", k, " dist=", cs[0], " ang=", cs[1], " moving=", cs[2], " -> ", "HIT" if hit else "MISS")
-		total[k] = "%d/%d" % [hits, cases.size()]
+				total[key][0] += 1
+			print("HITTEST ", k, " dist=", cs[0], " ang=", cs[1], " moving=", cs[2], " ", tag, " -> ", "HIT" if hit else "MISS")
 	print("HITTEST RESULT ", total)
 	get_tree().quit()
 
@@ -648,14 +678,22 @@ func use_selected(c: Car) -> void:
 			# kicks out up and to one side, then curves in on the target
 			var side := c.global_basis.x * (1.0 if randf() < 0.5 else -1.0)
 			var ht := missile_target(c, 1.2, 170.0)
-			launch(c, "homing", top, (_aim_dir(top, ht, f) + Vector3(0, 0.18, 0) + side * 0.22).normalized(), ht)
+			var hl := ht != null and clear_line(top, ht)
+			# same road: launch almost straight at it; other road: kick up and out and let it hunt
+			var kick := (Vector3(0, 0.08, 0) + side * 0.08) if hl else (Vector3(0, 0.18, 0) + side * 0.22)
+			var hp := launch(c, "homing", top, (_aim_dir(top, ht, f) + kick).normalized(), ht)
+			hp.los = hl
 			Sfx.play("missile", top)
 		"fire":
 			var ft := missile_target(c, 0.62, 140.0)
+			if ft and not clear_line(top, ft):
+				ft = null     # only homing missiles chase cars on other roads
 			launch(c, "fire", top, _aim_dir(top, ft, f), ft)
 			Sfx.play("missile", top, 0.0, 1.2)
 		"power":
 			var pt := missile_target(c, 0.9, 170.0)
+			if pt and not clear_line(top, pt):
+				pt = null
 			launch(c, "power", top, _aim_dir(top, pt, f), pt)
 			Sfx.play("missile", top, 3.0, 0.7)
 		"napalm":
@@ -851,7 +889,7 @@ func explode(pos: Vector3, radius: float, dmg: float, src, opts := {}) -> void:
 	shake_at(pos, 0.5 + size * 0.35, 40.0 + size * 25.0)
 	if radius <= 0.0:
 		return
-	var lift: float = opts.get("lift", 6.0)
+	var lift: float = minf(opts.get("lift", 6.0), 6.0) * 0.3
 	for c in cars:
 		if c.dead or c == opts.get("exclude", null):
 			continue
@@ -867,8 +905,9 @@ func explode(pos: Vector3, radius: float, dmg: float, src, opts := {}) -> void:
 			var dir := (c.global_position - pos)
 			dir.y = 0.0
 			dir = dir.normalized() if dir.length() > 0.01 else Vector3.UP
-			c.apply_central_impulse((dir * 13.0 + Vector3(0, lift * 1.4, 0)) * f * c.mass)
-			c.apply_torque_impulse(Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)) * c.mass * f * 2.0)
+			# a shove and a small hop, not a launch
+			c.apply_central_impulse((dir * 5.0 + Vector3(0, lift * 1.4, 0)) * f * c.mass)
+			c.apply_torque_impulse(Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)) * c.mass * f * 0.6)
 	for pr in arena.props:
 		if pr.alive and pr.global_position.distance_to(pos) < radius + 2.0:
 			pr.take_hit(dmg * 0.8, src)
@@ -895,7 +934,7 @@ func quake_blast(c: Car) -> void:
 		if not o.is_boss:
 			var dir := (o.global_position - pos)
 			dir.y = 0
-			o.apply_central_impulse((dir.normalized() * 14.0 * f + Vector3(0, 11.0 * f + 3.0, 0)) * o.mass)
+			o.apply_central_impulse((dir.normalized() * 8.0 * f + Vector3(0, 3.0 * f + 1.0, 0)) * o.mass)
 	for pr in arena.props:
 		if pr.alive and pr.global_position.distance_to(pos) < 20.0:
 			pr.take_hit(60.0, c)
@@ -976,7 +1015,7 @@ func _update_charges(dt: float) -> void:
 				var side := signf(d.dot(c.global_basis.x))
 				if side == 0.0:
 					side = 1.0
-				o.apply_central_impulse((c.global_basis.x * side * 14.0 + f * 8.0 + Vector3(0, 7.0, 0)) * o.mass * (0.4 if o.is_boss else 1.0))
+				o.apply_central_impulse((c.global_basis.x * side * 12.0 + f * 6.0 + Vector3(0, 1.5, 0)) * o.mass * (0.4 if o.is_boss else 1.0))
 				fx.sparks(o.center(), 40, Color(1.0, 0.8, 0.3))
 				Sfx.play("thump", o.global_position, 3.0)
 		keep.append(ch)
@@ -999,9 +1038,11 @@ func _cyclone(c: Car) -> void:
 		if d.normalized().dot(f) < 0.55:
 			continue
 		var k := 1.0 - dist / 45.0
-		var push := (d.normalized() * 26.0 + Vector3(0, 12.0, 0)) * k * (0.35 if o.is_boss else 1.0)
+		var flat := d.normalized()
+		flat.y = 0.0
+		var push := (flat.normalized() * 22.0 + Vector3(0, 4.0, 0)) * k * (0.35 if o.is_boss else 1.0)
 		o.apply_central_impulse(push * o.mass)
-		o.apply_torque_impulse(Vector3(randf_range(-1, 1), randf_range(-2, 2), randf_range(-1, 1)) * o.mass * 1.5)
+		o.apply_torque_impulse(Vector3(0, randf_range(-2, 2), 0) * o.mass * 1.0)
 		o.take_damage(18.0 * k + 6.0, c, "wind")
 
 ## A hologram copy of the car that speeds off sideways and fades.
@@ -1096,7 +1137,7 @@ func combo(c: Car, id: String, ai_cost := true) -> void:
 			drop_mine(c)
 		"jump":
 			if c.grounded:
-				c.apply_central_impulse(Vector3(0, 13.0, 0) * c.mass)
+				c.apply_central_impulse(Vector3(0, 9.0, 0) * c.mass)
 				Sfx.play("thump", c.global_position)
 
 # ------------------------------------------------------------------ environment
@@ -1111,7 +1152,7 @@ func _car_env(c: Car, dt: float) -> void:
 		if c.zone_hit_cd <= 0.0:
 			c.zone_hit_cd = 0.6
 			if not c.is_boss:
-				c.apply_central_impulse(Vector3(0, 8.0, 0) * c.mass)
+				c.apply_central_impulse(Vector3(0, 4.0, 0) * c.mass)
 			fx.sparks(p, 20, Color(1, 0.5, 0.1))
 	elif z == "shock":
 		c.take_damage(12.0 * dt, null, "shock", false)
@@ -1129,7 +1170,7 @@ func _car_env(c: Car, dt: float) -> void:
 				c.take_damage(30.0, null, "ball")
 				var dir := (c.global_position - bp)
 				dir.y = 0
-				c.apply_central_impulse((dir.normalized() * 22.0 + Vector3(0, 8.0, 0)) * c.mass * (0.3 if c.is_boss else 1.0))
+				c.apply_central_impulse((dir.normalized() * 16.0 + Vector3(0, 3.0, 0)) * c.mass * (0.3 if c.is_boss else 1.0))
 				fx.sparks(c.center(), 40)
 				Sfx.play("crunch", c.global_position, 4.0)
 				if c.is_player:

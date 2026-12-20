@@ -345,6 +345,11 @@ func _physics_process(dt: float) -> void:
 		prev_vel = linear_velocity
 		return
 	_tick_status(dt)
+	# keep cars on the road: no rocket launches or helicopter spins, whatever hits them
+	if linear_velocity.y > 9.0:
+		linear_velocity.y = 9.0
+	if angular_velocity.length() > 5.0:
+		angular_velocity = angular_velocity.normalized() * 5.0
 	var fwd := global_basis.z
 	var up := global_basis.y
 	var right := global_basis.x
@@ -644,8 +649,8 @@ func _die(killer) -> void:
 	if M:
 		M.on_car_died(self, killer)
 	# wreck pops up and tumbles
-	apply_central_impulse(Vector3(randf_range(-2, 2), 9.0, randf_range(-2, 2)) * mass)
-	apply_torque_impulse(Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * mass * 3.0)
+	apply_central_impulse(Vector3(randf_range(-1.5, 1.5), 5.0, randf_range(-1.5, 1.5)) * mass)
+	apply_torque_impulse(Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * mass * 1.5)
 	died.emit(self, killer)
 
 func _on_body_entered(other: Node) -> void:

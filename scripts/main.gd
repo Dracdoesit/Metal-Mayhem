@@ -179,6 +179,8 @@ func _sim_log() -> void:
 				n += 1
 			if not c.dead:
 				spd += c.speed()
+		if args.has("air"):
+			print("AIR t=%d flights_over_1.2s=%d longest=%.1fs max_up=%.1f" % [t, m.air.flights, m.air.longest, m.air.vy])
 		if args.has("drive"):
 			print("DRIVE t=%d radius=%.1f kmh=%.0f fwd=%.1f up=%.2f contacts=%d ef=%.0f pos=%s" % [t, m.player.fwd_speed() / maxf(absf(m.player.angular_velocity.y), 0.01), m.player.speed() * 3.6, m.player.fwd_speed(), m.player.global_basis.y.y, m.player.wheel_nodes.filter(func(w): return w.is_in_contact()).size(), m.player.engine_force, m.player.global_position])
 		if m.boss and OS.has_environment("MM_DEBUG"):
