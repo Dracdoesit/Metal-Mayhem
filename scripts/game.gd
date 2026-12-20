@@ -7,7 +7,7 @@ var settings := {"diff": "normal", "gfx": "medium", "music": 0.7, "sfx": 0.9, "m
 var unlocked_endings: Array = []
 # tournament run
 var mode := "tour"      # "tour" or "battle"
-var driver := "viper"
+var driver := "hornet"
 var stage := 0
 var lives := 3
 var battle_level := "downtown"

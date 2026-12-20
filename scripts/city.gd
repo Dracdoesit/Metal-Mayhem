@@ -135,6 +135,14 @@ func _mat(kind: String, col := Color.BLACK) -> Material:
 	var m: Material
 	match kind:
 		"facade":
+			var fl: Array = cfg.get("facades", [])
+			if fl.size() > 0:
+				var tex: String = fl[absi(hash(str(col))) % fl.size()]
+				var lum := maxf(col.get_luminance(), 0.15)
+				var tn := Color(1, 1, 1).lerp(Color(col.r / lum, col.g / lum, col.b / lum), 0.45) * clampf(lum * 2.2, 0.55, 1.25)
+				m = MK.photo(tex, tn, 0.22, {"normal_strength": 1.2})
+				_mats[key] = m
+				return m
 			m = MK.surf(col, {"roughness": 0.75, "panel": 3.5, "grime": 0.35, "variation": 0.35, "world": true, "tex_scale": 0.09, "normal_strength": 0.5, "edge_wear": 0.2})
 		"window":
 			if night:
@@ -148,10 +156,22 @@ func _mat(kind: String, col := Color.BLACK) -> Material:
 				g.emission = Color(0.1, 0.16, 0.22)
 				m = g
 		"sidewalk":
+			if cfg.has("walk_tex"):
+				m = MK.photo(cfg.walk_tex, cfg.get("walk_tint", Color.WHITE), 0.3)
+				_mats[key] = m
+				return m
 			m = MK.surf(cfg.get("block_ground", Color(0.52, 0.5, 0.47)), {"roughness": 0.85, "panel": 2.0, "grime": 0.3, "variation": 0.3, "world": true, "tex_scale": 0.08, "normal_strength": 0.4})
 		"grass":
+			if cfg.has("grass_tex"):
+				m = MK.photo(cfg.grass_tex, cfg.get("grass_tint", Color.WHITE), 0.2, {"macro": 0.45})
+				_mats[key] = m
+				return m
 			m = MK.surf(cfg.get("grass", Color(0.24, 0.42, 0.16)), {"albedo3": cfg.get("grass", Color(0.24, 0.42, 0.16)).lightened(0.25), "roughness": 0.95, "variation": 0.6, "grime": 0.2, "world": true, "tex_scale": 0.07, "normal_strength": 0.7})
 		"deck":
+			if cfg.has("deck_tex"):
+				m = MK.photo(cfg.deck_tex, Color.WHITE, 0.25)
+				_mats[key] = m
+				return m
 			m = MK.surf(Color(0.36, 0.36, 0.38), {"roughness": 0.8, "panel": 4.0, "grime": 0.4, "world": true, "tex_scale": 0.1, "normal_strength": 0.5})
 		"hazard":
 			m = MK.surf(Color(0.9, 0.7, 0.05), {"stripes": 1.4, "stripe_color": Color(0.06, 0.05, 0.04), "roughness": 0.6, "grime": 0.4, "world": true, "edge_wear": 0.4})
@@ -494,7 +514,7 @@ func _vault(b: Dictionary) -> void:
 func _boundary() -> void:
 	var edge: String = cfg.get("edge", "wall")
 	var h := 7.0 if edge != "cliff" else 22.0
-	var wm := _mat("facade", _palette().darkened(0.4)) if edge != "cliff" else MK.surf(cfg.get("cliff_color", Color(0.6, 0.42, 0.28)), {"roughness": 0.95, "cracks": 0.8, "variation": 0.7, "grime": 0.4, "world": true, "tex_scale": 0.05, "normal_strength": 1.4})
+	var wm := _mat("facade", _palette().darkened(0.4)) if edge != "cliff" else MK.photo("cliff_side", cfg.get("cliff_color", Color(0.6, 0.42, 0.28)).lightened(0.4), 0.06, {"normal_strength": 1.5}) if true else MK.surf(cfg.get("cliff_color", Color(0.6, 0.42, 0.28)), {"roughness": 0.95, "cracks": 0.8, "variation": 0.7, "grime": 0.4, "world": true, "tex_scale": 0.05, "normal_strength": 1.4})
 	for side in 4:
 		var a := side * PI / 2.0
 		var c := Vector3(0, 0, S + 1.5).rotated(Vector3.UP, a)

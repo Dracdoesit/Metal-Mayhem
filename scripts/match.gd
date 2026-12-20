@@ -23,6 +23,7 @@ var state_t := 0.0
 var match_time := 0.0
 var bullets: Array = []
 var bullet_pool: Array[MeshInstance3D] = []
+var charges: Array = []
 var mines: Array = []
 var fires: Array = []
 var drops: Array = []
@@ -218,6 +219,7 @@ func _physics_process(dt: float) -> void:
 		_car_env(c, dt)
 	_update_bullets(dt)
 	_update_mines(dt)
+	_update_charges(dt)
 	_update_fires(dt)
 	_update_pickups()
 	streak_t -= dt
@@ -752,61 +754,125 @@ func quake_blast(c: Car) -> void:
 
 func signature(c: Car) -> void:
 	var f := c.forward()
-	match c.key:
-		"brutus":
-			if c.grounded:
-				c.apply_central_impulse(Vector3(0, 15.0, 0) * c.mass + f * 4.0 * c.mass)
-			c.slam = true
-			Sfx.play("thump", c.global_position)
-		"viper":
-			var left := c.global_basis.x
-			for s in [-1, 1]:
-				var p := c.to_global(Vector3(s * 0.9, 1.3, 2.2))
-				launch(c, "hell", p, (f + left * s * 0.02).normalized(), forward_target(c, 0.5, 140.0))
-			Sfx.play("missile", c.global_position, 3.0)
-			Sfx.play("missile", c.global_position, 3.0, 1.2)
-		"razor":
-			_arc_lightning(c)
-		"mortician":
+	match c.def.get("power", c.key):
+		"plow":
+			c.apply_central_impulse(f * 18.0 * c.mass)
+			c.shield = maxf(c.shield, 2.0)
+			charges.append({"car": c, "t": 2.0, "hit": []})
+			fx.shockwave(c.global_position + f * 3.0, 6.0, Color(1.0, 0.8, 0.2))
+			Sfx.play("thump", c.global_position, 3.0)
+		"swarm":
 			var targets := []
 			for o in cars:
 				if o != c and not o.dead and o.cloak <= 0.0:
 					targets.append(o)
 			targets.sort_custom(func(a, b): return a.global_position.distance_to(c.global_position) < b.global_position.distance_to(c.global_position))
-			for i in 5:
-				var a := c.heading() + (i - 2) * 0.4
+			for i in 6:
+				var a := c.heading() + PI + (i - 2.5) * 0.35
 				var t: Car = targets[i % targets.size()] if not targets.is_empty() else null
-				launch(c, "drone", c.to_global(Vector3(0, 2.4, -1.2)), Vector3(sin(a), 0.5, cos(a)).normalized(), t)
-			Sfx.play("missile", c.global_position, 0.0, 1.5)
-		"inferno":
-			c.flame_t = 2.8
-			Sfx.play("flame", c.special_point(), 2.0)
-		"lazarus":
+				launch(c, "drone", c.to_global(c.build.muzzle_special), Vector3(sin(a), 0.6, cos(a)).normalized(), t)
+			Sfx.play("missile", c.global_position, 0.0, 1.6)
+		"arc":
+			_arc_lightning(c)
+		"cryo":
 			_cryo_pulse(c)
-		"goliath":
+		"flame":
+			c.flame_t = 3.0
+			Sfx.play("flame", c.special_point(), 2.0)
+		"cyclone":
+			_cyclone(c)
+		"mortar":
 			var t := forward_target(c, 0.8, 95.0)
 			var tp := c.global_position + f * 45.0
 			if t:
 				tp = t.global_position + t.linear_velocity * 1.4
-			for i in 4:
-				var aim := tp + Vector3(randf_range(-6, 6), 0, randf_range(-6, 6))
+			for i in 5:
+				var aim := tp + Vector3(randf_range(-7, 7), 0, randf_range(-7, 7))
 				var T0 := 1.4 + i * 0.12
-				var y0 := c.global_position.y + 4.5
-				var from := c.to_global(Vector3(0, 3.8, -1.8))
+				var from := c.to_global(c.build.muzzle_special)
+				var y0 := from.y
 				var v := Vector3((aim.x - from.x) / T0, (0.0 - y0) / T0 + 0.5 * 26.0 * T0, (aim.z - from.z) / T0)
 				launch(c, "mortar", from, v, null, "lob", v)
 			Sfx.play("thump", c.global_position, 3.0)
 			Sfx.play("explode_small", c.global_position, -2.0, 1.4)
-		"phantom":
+		"cloak":
 			c.cloak = 5.0
 			c.apply_central_impulse(f * 24.0 * c.mass)
-			fx.sparks(c.center(), 40, Color(0.2, 0.9, 1.0))
+			fx.sparks(c.center(), 40, c.def.glow)
 			Sfx.play("shield", c.global_position)
+			_decoy(c, 1)
+			_decoy(c, -1)
 			for n in get_children():
 				if n is Projectile and n.target == c:
 					n.target = null
 	if c.is_player:
 		hud.big(c.def.sp + "!", 0.9)
+
+## Blade charge: anything in front of a charging car is shovelled aside, once per charge.
+func _update_charges(dt: float) -> void:
+	var keep := []
+	for ch in charges:
+		var c: Car = ch.car
+		ch.t -= dt
+		if c.dead or ch.t <= 0.0:
+			continue
+		var f := c.forward()
+		for o in cars:
+			if o == c or o.dead or ch.hit.has(o):
+				continue
+			var d := o.global_position - c.global_position
+			var along := d.dot(f)
+			if along > 0.0 and along < c.body_len * 0.5 + 4.0 and absf(d.dot(c.global_basis.x)) < 3.2:
+				ch.hit.append(o)
+				o.take_damage(55.0 if not o.is_boss else 30.0, c, "ram")
+				var side := signf(d.dot(c.global_basis.x))
+				if side == 0.0:
+					side = 1.0
+				o.apply_central_impulse((c.global_basis.x * side * 14.0 + f * 8.0 + Vector3(0, 7.0, 0)) * o.mass * (0.4 if o.is_boss else 1.0))
+				fx.sparks(o.center(), 40, Color(1.0, 0.8, 0.3))
+				Sfx.play("thump", o.global_position, 3.0)
+		keep.append(ch)
+	charges = keep
+
+## Cyclone: a cone of wind that throws every car in front away and up.
+func _cyclone(c: Car) -> void:
+	var f := c.forward()
+	for i in 4:
+		fx.shockwave(c.global_position + f * (5.0 + i * 7.0), 5.0 + i * 3.0, Color(0.7, 1.0, 0.95))
+	fx.sparks(c.center() + f * 4.0, 50, Color(0.8, 1.0, 0.95))
+	Sfx.play("shield", c.global_position, 3.0, 0.6)
+	for o in cars:
+		if o == c or o.dead:
+			continue
+		var d := o.global_position - c.global_position
+		var dist := d.length()
+		if dist > 40.0 or dist < 0.1:
+			continue
+		if d.normalized().dot(f) < 0.55:
+			continue
+		var k := 1.0 - dist / 45.0
+		var push := (d.normalized() * 26.0 + Vector3(0, 12.0, 0)) * k * (0.35 if o.is_boss else 1.0)
+		o.apply_central_impulse(push * o.mass)
+		o.apply_torque_impulse(Vector3(randf_range(-1, 1), randf_range(-2, 2), randf_range(-1, 1)) * o.mass * 1.5)
+		o.take_damage(18.0 * k + 6.0, c, "wind")
+
+## A hologram copy of the car that speeds off sideways and fades.
+func _decoy(c: Car, side: int) -> Node3D:
+	var n := Node3D.new()
+	add_child(n)
+	n.global_transform = c.global_transform
+	var body := CarModels.build(c.def.style, c.def).root as Node3D
+	n.add_child(body)
+	var holo := MK.additive(c.def.glow, 1.4)
+	for mi in CarModels._meshes_in(body):
+		(mi as MeshInstance3D).material_override = holo
+		(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var dir := (c.forward().rotated(Vector3.UP, side * 0.6)) * 34.0
+	var tw := create_tween()
+	tw.tween_property(n, "global_position", n.global_position + dir * 3.0, 3.0)
+	tw.parallel().tween_property(n, "scale", Vector3(1, 1, 1) * 0.98, 3.0)
+	tw.tween_callback(n.queue_free)
+	return n
 
 func _arc_lightning(c: Car) -> void:
 	var from: Car = c

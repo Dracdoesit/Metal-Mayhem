@@ -182,20 +182,20 @@ func _pick_weapon(d: float, fa: float) -> String:
 	return ""
 
 func _sig_ready(d: float, fa: float) -> bool:
-	match car.key:
-		"brutus":
-			return d < 16.0
-		"viper", "lazarus":
-			return fa < 0.15 and d < 60.0
-		"razor":
+	match car.def.get("power", car.key):
+		"plow":
+			return fa < 0.2 and d < 22.0
+		"cryo", "cyclone":
+			return fa < 0.25 and d < 35.0
+		"arc":
 			return fa < 0.9 and d < 45.0
-		"mortician":
+		"swarm":
 			return d < 80.0
-		"inferno":
+		"flame":
 			return fa < 0.3 and d < 22.0
-		"goliath":
+		"mortar":
 			return fa < 0.4 and d > 20.0 and d < 80.0
-		"phantom":
+		"cloak":
 			return car.hp < car.max_hp * 0.6 and car.last_dmg_t < 1.0
 	return false
 

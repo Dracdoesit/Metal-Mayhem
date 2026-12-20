@@ -27,7 +27,7 @@ func _ready() -> void:
 	if args.has("auto"):
 		var parts: PackedStringArray = str(args.auto).split(":")
 		var lvl := parts[0]
-		var car := parts[1] if parts.size() > 1 else "viper"
+		var car := parts[1] if parts.size() > 1 else "hornet"
 		var boss := parts[2] if parts.size() > 2 else ""
 		Game.start_battle(car, lvl, 5)
 		_start_match(lvl, car, [] if boss != "" else _pick_foes(5, car), boss)

@@ -51,6 +51,33 @@ static func surf(color: Color, opts := {}) -> ShaderMaterial:
 	_mat_cache[key] = m
 	return m
 
+static var _photo_shader: Shader
+
+## Photo-scanned material from assets/textures/<name>_{diff,nor,arm}.jpg (Poly Haven, CC0).
+## scale is repeats per metre; tint multiplies the photo colour.
+static func photo(name: String, tint := Color.WHITE, scale := 0.25, opts := {}) -> ShaderMaterial:
+	if _photo_shader == null:
+		_photo_shader = load("res://shaders/photo.gdshader")
+	var key := "photo" + name + str(tint) + str(scale) + str(opts)
+	if _mat_cache.has(key):
+		return _mat_cache[key]
+	var base := "res://assets/textures/" + name
+	var m := ShaderMaterial.new()
+	m.shader = _photo_shader
+	m.set_shader_parameter("albedo_tex", load(base + "_diff.jpg"))
+	m.set_shader_parameter("normal_tex", load(base + "_nor.jpg"))
+	m.set_shader_parameter("arm_tex", load(base + "_arm.jpg"))
+	m.set_shader_parameter("noise_tex", noise_tex())
+	m.set_shader_parameter("tint", tint)
+	m.set_shader_parameter("tex_scale", scale)
+	m.set_shader_parameter("normal_strength", opts.get("normal_strength", 1.0))
+	m.set_shader_parameter("rough_mul", opts.get("rough_mul", 1.0))
+	m.set_shader_parameter("metal_mul", opts.get("metal_mul", 1.0))
+	m.set_shader_parameter("macro", opts.get("macro", 0.25))
+	m.set_shader_parameter("wet", opts.get("wet", 0.0))
+	_mat_cache[key] = m
+	return m
+
 static func paint(color: Color) -> ShaderMaterial:
 	return surf(color, {"metallic": 0.25, "roughness": 0.38, "rough_var": 0.2, "grime": 0.3, "clearcoat": 0.7, "edge_wear": 0.5, "variation": 0.12, "tex_scale": 0.5, "normal_strength": 0.25})
 

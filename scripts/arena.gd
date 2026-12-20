@@ -311,6 +311,8 @@ func _flood_tower(p: Vector3) -> void:
 # ---------------------------------------------------------------- terrain
 
 func _ground_mat() -> Material:
+	if L.has("city") and L.city.has("ground_tex"):
+		return MK.photo(L.city.ground_tex, L.city.get("ground_tint", Color.WHITE), L.city.get("ground_scale", 0.12), {"macro": 0.35, "wet": 0.8 if theme.weather == "rain" else 0.0})
 	var g: String = theme.ground
 	match g:
 		"dirt":

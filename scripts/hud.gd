@@ -328,7 +328,7 @@ func tick(dt: float) -> void:
 	(vignette.material as ShaderMaterial).set_shader_parameter("amt", clampf(_dmg + low, 0.0, 1.0))
 	# lock-on reticle
 	var lk: Car = null
-	if not p.dead and (w == "homing" or w == "power" or (w == "special" and p.key in ["viper", "mortician", "goliath"])):
+	if not p.dead and (w == "homing" or w == "power" or (w == "special" and p.def.get("power", "") in ["swarm", "mortar"])):
 		lk = M.forward_target(p, 0.9, 150.0)
 	if lk == null and not p.dead:
 		lk = M.forward_target(p, 0.22, 110.0)

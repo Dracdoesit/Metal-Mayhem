@@ -253,7 +253,7 @@ func setup(k: String, player: bool, hp_mul := 1.0) -> void:
 	ice_label.outline_modulate = Color(0.02, 0.1, 0.2)
 	ice_label.position = Vector3(0, aabb.end.y + 2.4, 0)
 	ice_node.add_child(ice_label)
-	if def.style == "inferno" or def.style == "tanker" or def.style == "warden":
+	if def.get("power", "") == "flame" or def.style == "tanker" or def.style == "warden":
 		flame_fx = FX.flamethrower()
 		flame_fx.emitting = false
 		add_child(flame_fx)

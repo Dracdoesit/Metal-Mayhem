@@ -334,6 +334,77 @@ static func build(style: String, d: Dictionary) -> Dictionary:
 				_w(-2.6, 0.0, -2.2, 1.0, 0.8, false), _w(2.6, 0.0, -2.2, 1.0, 0.8, false),
 				_w(-2.6, 0.0, -4.6, 1.0, 0.8, false), _w(2.6, 0.0, -4.6, 1.0, 0.8, false)]
 			r.muzzle_special = Vector3(0, 4.1, 5.2)
+		# second roster: bodies come from models/cars/<style>.glb; these are the gameplay points
+		"grader":
+			MK.add(root, MK.box(Vector3(2.3, 1.4, 6.6)), P, Vector3(0, 1.3, -0.2))
+			r.head = [Vector3(-0.45, 1.1, 3.47), Vector3(0.45, 1.1, 3.47)]
+			r.tail = [Vector3(-0.85, 1.2, -3.52), Vector3(0.85, 1.2, -3.52)]
+			r.guns = [Vector3(-0.5, 1.55, 2.4), Vector3(0.5, 1.55, 2.4)]
+			r.exhaust = [Vector3(-0.85, 2.9, -2.9), Vector3(0.85, 2.9, -2.9)]
+			r.wheels = [_w(-1.15, 0.05, 2.7, 0.6, 0.5, true), _w(1.15, 0.05, 2.7, 0.6, 0.5, true),
+				_w(-1.2, 0.05, -1.5, 0.65, 0.55, false), _w(1.2, 0.05, -1.5, 0.65, 0.55, false),
+				_w(-1.2, 0.05, -2.9, 0.65, 0.55, false), _w(1.2, 0.05, -2.9, 0.65, 0.55, false)]
+			r.muzzle_special = Vector3(0, 0.6, 1.4)
+		"hyper":
+			MK.add(root, MK.box(Vector3(2.0, 0.6, 4.8)), P, Vector3(0, 0.45, 0))
+			r.head = [Vector3(-0.48, 0.3, 2.38), Vector3(0.48, 0.3, 2.38)]
+			r.tail = []
+			r.guns = [Vector3(-0.6, 0.68, 1.5), Vector3(0.6, 0.68, 1.5)]
+			r.exhaust = [Vector3(0, 0.55, -2.4)]
+			r.wheels = [_w(-1.0, 0.0, 1.5, 0.4, 0.38, true), _w(1.0, 0.0, 1.5, 0.4, 0.38, true), _w(-1.02, 0.0, -1.45, 0.43, 0.46, false), _w(1.02, 0.0, -1.45, 0.43, 0.46, false)]
+			r.muzzle_special = Vector3(0, 1.4, -2.0)
+		"utility":
+			MK.add(root, MK.box(Vector3(2.1, 1.4, 5.5)), P, Vector3(0, 1.2, 0))
+			r.head = [Vector3(-0.75, 1.0, 2.73), Vector3(0.75, 1.0, 2.73)]
+			r.tail = [Vector3(-0.85, 1.1, -2.92), Vector3(0.85, 1.1, -2.92)]
+			r.guns = [Vector3(-0.6, 2.35, 1.2), Vector3(0.6, 2.35, 1.2)]
+			r.exhaust = [Vector3(0.9, 0.3, -2.9)]
+			r.wheels = [_w(-1.05, 0.0, 1.75, 0.5, 0.4, true), _w(1.05, 0.0, 1.75, 0.5, 0.4, true), _w(-1.08, 0.0, -1.65, 0.52, 0.48, false), _w(1.08, 0.0, -1.65, 0.52, 0.48, false)]
+			r.muzzle_special = Vector3(0, 3.45, -1.9)
+		"resurfacer":
+			MK.add(root, MK.box(Vector3(2.3, 1.8, 4.6)), P, Vector3(0, 1.3, 0))
+			r.head = [Vector3(-0.7, 1.25, 2.22), Vector3(0.7, 1.25, 2.22)]
+			r.tail = [Vector3(-0.8, 1.2, -2.22), Vector3(0.8, 1.2, -2.22)]
+			r.guns = [Vector3(-0.7, 2.2, 1.9), Vector3(0.7, 2.2, 1.9)]
+			r.exhaust = [Vector3(0, 2.9, -1.9)]
+			r.wheels = [_w(-1.0, 0.0, 1.45, 0.48, 0.42, true), _w(1.0, 0.0, 1.45, 0.48, 0.42, true), _w(-1.0, 0.0, -1.35, 0.48, 0.42, false), _w(1.0, 0.0, -1.35, 0.48, 0.42, false)]
+			r.muzzle_special = Vector3(0, 1.0, 2.8)
+		"garbage":
+			MK.add(root, MK.box(Vector3(2.5, 2.4, 6.4)), P, Vector3(0, 1.7, -0.1))
+			r.head = [Vector3(-0.95, 1.0, 3.08), Vector3(0.95, 1.0, 3.08)]
+			r.tail = [Vector3(-1.05, 0.85, -3.3), Vector3(1.05, 0.85, -3.3)]
+			r.guns = [Vector3(-0.75, 2.55, 2.4), Vector3(0.75, 2.55, 2.4)]
+			r.exhaust = [Vector3(0.7, 4.3, -1.6)]
+			r.wheels = [_w(-1.15, 0.0, 2.05, 0.6, 0.5, true), _w(1.15, 0.0, 2.05, 0.6, 0.5, true),
+				_w(-1.15, 0.0, -1.2, 0.6, 0.55, false), _w(1.15, 0.0, -1.2, 0.6, 0.55, false),
+				_w(-1.15, 0.0, -2.5, 0.6, 0.55, false), _w(1.15, 0.0, -2.5, 0.6, 0.55, false)]
+			r.muzzle_special = Vector3(0, 2.65, 3.4)
+		"airboat":
+			MK.add(root, MK.box(Vector3(2.0, 1.0, 4.6)), P, Vector3(0, 0.7, 0))
+			r.head = [Vector3(-0.35, 1.0, 2.38), Vector3(0.35, 1.0, 2.38)]
+			r.tail = [Vector3(-0.8, 0.8, -2.02), Vector3(0.8, 0.8, -2.02)]
+			r.guns = [Vector3(-0.55, 1.25, 1.6), Vector3(0.55, 1.25, 1.6)]
+			r.exhaust = [Vector3(-0.35, 2.1, -1.05), Vector3(0.35, 2.1, -1.05)]
+			r.wheels = [_w(-1.1, 0.05, 1.45, 0.55, 0.55, true), _w(1.1, 0.05, 1.45, 0.55, 0.55, true), _w(-1.15, 0.05, -1.25, 0.6, 0.62, false), _w(1.15, 0.05, -1.25, 0.6, 0.62, false)]
+			r.muzzle_special = Vector3(0, 1.4, 2.6)
+		"apc":
+			MK.add(root, MK.box(Vector3(2.5, 1.6, 6.0)), P, Vector3(0, 1.25, 0))
+			r.head = [Vector3(-0.85, 0.95, 2.95), Vector3(0.85, 0.95, 2.95)]
+			r.tail = [Vector3(-1.0, 1.0, -2.93), Vector3(1.0, 1.0, -2.93)]
+			r.guns = [Vector3(-0.6, 2.1, 1.4), Vector3(0.6, 2.1, 1.4)]
+			r.exhaust = [Vector3(-1.1, 1.4, -2.8)]
+			r.wheels = [_w(-1.25, 0.05, 2.0, 0.6, 0.5, true), _w(1.25, 0.05, 2.0, 0.6, 0.5, true),
+				_w(-1.25, 0.05, 0.1, 0.6, 0.5, false), _w(1.25, 0.05, 0.1, 0.6, 0.5, false),
+				_w(-1.25, 0.05, -1.8, 0.6, 0.5, false), _w(1.25, 0.05, -1.8, 0.6, 0.5, false)]
+			r.muzzle_special = Vector3(0, 3.4, -1.6)
+		"tuner":
+			MK.add(root, MK.box(Vector3(2.1, 1.1, 4.2)), P, Vector3(0, 0.75, 0))
+			r.head = [Vector3(-0.6, 0.55, 2.08), Vector3(0.6, 0.55, 2.08)]
+			r.tail = []
+			r.guns = [Vector3(-0.5, 0.92, 1.6), Vector3(0.5, 0.92, 1.6)]
+			r.exhaust = [Vector3(-0.25, 0.25, -2.1), Vector3(0.25, 0.25, -2.1)]
+			r.wheels = [_w(-0.98, 0.0, 1.35, 0.4, 0.38, true, "chrome"), _w(0.98, 0.0, 1.35, 0.4, 0.38, true, "chrome"), _w(-1.0, 0.0, -1.3, 0.42, 0.44, false, "chrome"), _w(1.0, 0.0, -1.3, 0.42, 0.44, false, "chrome")]
+			r.muzzle_special = Vector3(0, 1.7, -0.6)
 	var modelled := _use_model(style, root, col, glow)
 	# headlight / taillight meshes (modelled cars carry their own)
 	for h in ([] if modelled else r.head):
