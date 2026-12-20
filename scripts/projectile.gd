@@ -40,6 +40,9 @@ func setup(owner_car: Car, k: String, pos: Vector3, dir: Vector3, tgt: Car = nul
 		life = 8.0 if mode == "lob" else 3.2
 	_phase = randf() * TAU
 	_build_visual()
+	# missiles read better from the chase camera a size up
+	if _body and kind in ["homing", "fire", "power", "bossmis"]:
+		_body.scale = Vector3.ONE * 1.4
 
 func _build_visual() -> void:
 	var col: Color = P.col

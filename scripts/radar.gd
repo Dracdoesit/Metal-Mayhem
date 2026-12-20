@@ -69,6 +69,10 @@ func _draw() -> void:
 			q = c + (q - c).normalized() * (R - 6)
 		var col := Color(1, 0.2, 0.15) if not car.is_boss else Color(1, 0.75, 0.1)
 		var s := 6.0 if not car.is_boss else 10.0
+		if car.marked:
+			col = Color(1, 0.85, 0.2)
+			s = 9.0
+			draw_arc(q, 9.0 + sin(Time.get_ticks_msec() * 0.008) * 2.0, 0, TAU, 20, Color(1, 0.85, 0.2, 0.9), 2.0)
 		var ang := -(car.heading() - yaw)
 		var pts := PackedVector2Array([q + Vector2(0, -s).rotated(ang), q + Vector2(-s * 0.7, s * 0.7).rotated(ang), q + Vector2(s * 0.7, s * 0.7).rotated(ang)])
 		draw_colored_polygon(pts, col)

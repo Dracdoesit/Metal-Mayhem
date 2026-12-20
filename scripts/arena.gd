@@ -273,7 +273,12 @@ func _apply_quality() -> void:
 	env.ssao_intensity = 2.2
 	env.ssao_power = 1.6
 	env.ssil_enabled = false
-	env.ssr_enabled = false
+	# screen-space reflections: cars and lights mirrored in wet streets and glass
+	env.ssr_enabled = q != "low"
+	env.ssr_max_steps = 48 if q == "high" else 24
+	env.ssr_fade_in = 0.15
+	env.ssr_fade_out = 2.0
+	env.ssr_depth_tolerance = 0.3
 	env.volumetric_fog_enabled = q == "high"
 	env.volumetric_fog_density = 0.005 if q == "high" else 0.0035
 	env.volumetric_fog_albedo = theme.fog.lightened(0.4)
@@ -284,7 +289,7 @@ func _apply_quality() -> void:
 	env.volumetric_fog_sky_affect = 0.0
 	env.volumetric_fog_ambient_inject = 0.1
 	env.sdfgi_enabled = false
-	RenderingServer.directional_shadow_atlas_set_size(2048, true)
+	RenderingServer.directional_shadow_atlas_set_size(4096 if q == "high" else 2048, true)
 	RenderingServer.environment_set_ssao_quality(RenderingServer.ENV_SSAO_QUALITY_LOW, true, 0.5, 2, 50, 300)
 
 func _flood_tower(p: Vector3) -> void:

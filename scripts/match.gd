@@ -61,6 +61,12 @@ var m_time := 0.0
 var marked: Array[Car] = []
 var air := {"flights": 0, "longest": 0.0, "vy": 0.0}   # test stats: how often cars leave the ground
 var _air_t := {}
+# tire marks: a ring buffer of dark strips laid behind sliding wheels
+const SKID_N := 900
+var _skid: MultiMesh
+var _skid_i := 0
+var _skid_t := 0.0
+var _skid_last := {}
 
 func setup(lvl: String, player_key: String, foe_keys: Array, boss_key := "") -> void:
 	current = self
@@ -92,6 +98,14 @@ func setup(lvl: String, player_key: String, foe_keys: Array, boss_key := "") -> 
 	var count := foe_keys.size() + 1
 	for i in count:
 		order.append(int(float(i) * n / count) % n)
+	# city maps: enemies start within a few blocks of the player, not across the whole city,
+	# so the first fight comes within seconds
+	if arena.district and n > count + 2:
+		var p0: Vector3 = sp[order[0]]
+		var near := range(n).filter(func(k): return sp[k].distance_to(p0) > 70.0)
+		near.sort_custom(func(a, b): return sp[a].distance_to(p0) < sp[b].distance_to(p0))
+		for i in range(1, count):
+			order[i] = near[mini(i - 1, near.size() - 1)] if near.size() > 0 else order[i]
 	player = _spawn(player_key, true, sp[order[0]], 1.25, arena.spawn_heads[order[0]])
 	var D: Dictionary = Game.diff()
 	var idx := 1
@@ -109,6 +123,7 @@ func setup(lvl: String, player_key: String, foe_keys: Array, boss_key := "") -> 
 	if boss_key != "":
 		var bi: int = (order[0] + n / 2) % n
 		boss = _spawn(boss_key, false, sp[bi] * 0.85, D.boss, arena.spawn_heads[bi])
+	_skid_setup()
 	cam = Camera3D.new()
 	cam.fov = 70.0
 	cam.far = 900.0
@@ -250,6 +265,7 @@ func _physics_process(dt: float) -> void:
 	_update_fires(dt)
 	_update_pickups()
 	streak_t -= dt
+	_skid_tick(dt)
 	for c in cars:
 		if c.dead:
 			continue
@@ -1388,6 +1404,64 @@ func _reinforcements(dt: float) -> void:
 		var c := _spawn(pool[i % pool.size()], false, pos, D.hp)
 		fx.flash(pos + Vector3(0, 3, 0), Color(1, 0.6, 0.2), 8.0, 20.0)
 	hud.rebuild_targets()
+
+# ---------------------------------------------------------------- tire marks
+func _skid_setup() -> void:
+	_skid = MultiMesh.new()
+	_skid.transform_format = MultiMesh.TRANSFORM_3D
+	_skid.use_colors = true
+	var q := QuadMesh.new()
+	q.size = Vector2(0.32, 1.0)
+	q.orientation = PlaneMesh.FACE_Y
+	_skid.mesh = q
+	_skid.instance_count = SKID_N
+	for i in SKID_N:
+		_skid.set_instance_transform(i, Transform3D(Basis(), Vector3(0, -500, 0)))
+		_skid.set_instance_color(i, Color(0, 0, 0, 0))
+	var m := StandardMaterial3D.new()
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.vertex_color_use_as_albedo = true
+	m.albedo_color = Color(1, 1, 1)
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = _skid
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+
+func _skid_tick(dt: float) -> void:
+	_skid_t -= dt
+	if _skid_t > 0.0:
+		return
+	_skid_t = 0.05
+	for c in cars:
+		if c.dead or not c.grounded or c.speed() < 6.0:
+			continue
+		if c != player and c.global_position.distance_to(player.global_position) > 70.0:
+			continue
+		var slide := absf(c.linear_velocity.dot(c.global_basis.x))
+		var hard: bool = c.drifting or slide > 5.0 or (c.inp.handbrake and c.speed() > 10.0)
+		for w in c.wheel_nodes:
+			if c.to_local(w.global_position).z > 0.0 or not w.is_in_contact():
+				_skid_last.erase(w)
+				continue
+			if not hard:
+				_skid_last.erase(w)
+				continue
+			var p: Vector3 = w.hit_point + w.ground_normal * 0.03
+			if _skid_last.has(w):
+				var a: Vector3 = _skid_last[w]
+				var seg := p - a
+				var len := seg.length()
+				if len > 0.15 and len < 4.0:
+					var z := seg / len
+					var y: Vector3 = w.ground_normal
+					var x := y.cross(z).normalized()
+					var b := Basis(x, y, x.cross(y)) * Basis.from_scale(Vector3(1, 1, len))
+					_skid.set_instance_transform(_skid_i, Transform3D(b, (a + p) * 0.5))
+					_skid.set_instance_color(_skid_i, Color(0.02, 0.02, 0.02, clampf(slide / 10.0, 0.35, 0.7)))
+					_skid_i = (_skid_i + 1) % SKID_N
+			_skid_last[w] = p
 
 # ---------------------------------------------------------------- missions
 func _mission_setup(player_key: String, D: Dictionary) -> void:

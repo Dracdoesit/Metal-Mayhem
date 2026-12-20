@@ -522,12 +522,16 @@ func _tick_status(dt: float) -> void:
 func _process(dt: float) -> void:
 	# visual state
 	hit_flash = maxf(0.0, hit_flash - dt * 6.0)
-	var ch := 1.0 if dead else 0.0
+	var ratio0 := clampf(hp / max_hp, 0.0, 1.0)
+	# damage shows: soot and scorch build up and the panels dent as armor drops
+	var ch := 1.0 if dead else clampf((0.75 - ratio0) * 0.7, 0.0, 0.5)
+	var dn := 1.0 if dead else clampf((1.0 - ratio0) * 1.1, 0.0, 1.0)
 	for m in meshes:
 		if not is_instance_valid(m):
 			continue
 		m.set_instance_shader_parameter("hit_flash", hit_flash)
 		m.set_instance_shader_parameter("char_amount", ch)
+		m.set_instance_shader_parameter("dent", dn)
 		m.set_instance_shader_parameter("cloak", 1.0 if cloak > 0.0 else 0.0)
 		m.set_instance_shader_parameter("frozen", 1.0 if frozen > 0.0 else 0.0)
 		m.transparency = 0.82 if cloak > 0.0 else 0.0
@@ -536,7 +540,9 @@ func _process(dt: float) -> void:
 	fire_fx.emitting = dead or burn > 0.0 or ratio < 0.22
 	for b in boost_fx:
 		b.emitting = boosting and not dead
-	dust_fx.emitting = grounded and not dead and (drifting or speed() > 22.0) and MatchScene.current != null and MatchScene.current.level.theme.ground in ["dirt", "snow", "scorch"]
+	# dust off dirt and snow at speed; tire smoke off asphalt when sliding
+	var loose: bool = MatchScene.current != null and MatchScene.current.level.theme.ground in ["dirt", "snow", "scorch"]
+	dust_fx.emitting = grounded and not dead and ((loose and speed() > 22.0) or (drifting and speed() > 8.0))
 	shield_mesh.visible = shield > 0.0
 	if shield > 0.0:
 		shield_mesh.rotation.y += dt * 2.0

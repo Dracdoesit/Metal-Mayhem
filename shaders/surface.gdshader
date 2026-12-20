@@ -29,6 +29,7 @@ instance uniform float hit_flash = 0.0;
 instance uniform float char_amount = 0.0;
 instance uniform float cloak = 0.0;
 instance uniform float frozen = 0.0;
+instance uniform float dent = 0.0;     // battle damage: dents the panels and scuffs the paint
 
 varying vec3 tp_pos;
 varying vec3 tp_nrm;
@@ -84,6 +85,11 @@ void fragment() {
 	// edge wear: bright bare metal where fine noise peaks
 	float wear = smoothstep(0.78, 0.92, n2.b * 0.6 + n1.g * 0.5) * edge_wear;
 	col = mix(col, vec3(0.55, 0.55, 0.56), wear);
+	// scuffs: paint scraped back to bare metal in streaks as the car takes damage
+	vec4 nb = mono(noise_tex, tp_pos * 0.09, w);
+	// only painted panels scuff (tires and rubber stay as they are)
+	float scuff = smoothstep(0.72, 0.85, nb.g * 0.65 + nb.b * 0.45) * dent * (1.0 - step(0.6, roughness));
+	col = mix(col, vec3(0.36, 0.35, 0.34), scuff * 0.6);
 	col = mix(col, vec3(0.03, 0.025, 0.02), clamp(char_amount * (0.5 + n1.r), 0.0, 0.92));
 	col = mix(col, vec3(0.6, 0.85, 1.0), frozen * 0.7);
 	ALBEDO = col;

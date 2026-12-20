@@ -39,6 +39,7 @@ var sp_box: PanelContainer
 var sp_lbl: Label
 var sp_bar: ProgressBar
 var _ready_t := 0.0
+var arrows: Control
 var _shown_score := 0.0
 var _toast_t := 0.0
 var _big_t := 0.0
@@ -70,6 +71,10 @@ func bind(m: MatchScene) -> void:
 	vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(vignette)
 	_status_panel()
+	arrows = UI.full(Control.new())
+	arrows.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	arrows.draw.connect(_draw_arrows)
+	root.add_child(arrows)
 	_weapon_panel()
 	_special_meter()
 	_top()
@@ -179,6 +184,53 @@ func _special_meter() -> void:
 	h.add_child(sp_lbl)
 	sp_bar = UI.bar(Color(1, 0.75, 0.15), 140, 12)
 	h.add_child(sp_bar)
+
+## Arrows at the screen edge for enemies that are close but out of view, and for mission
+## targets at any distance.
+func _draw_arrows() -> void:
+	var p: Car = M.player
+	if p == null or p.dead or M.cam == null:
+		return
+	var cam: Camera3D = M.cam
+	var vs := arrows.size
+	var ctr := vs * 0.5
+	var list := []
+	for c in M.cars:
+		if c == p or c.dead or c.cloak > 0.0:
+			continue
+		var d := c.global_position.distance_to(p.global_position)
+		if c.marked or c.is_boss or d < 110.0:
+			list.append([d, c])
+	list.sort_custom(func(a, b): return a[0] < b[0])
+	var shown := 0
+	for e in list:
+		var c: Car = e[1]
+		if shown >= 5 and not c.marked:
+			continue
+		var wp := c.center()
+		var behind := cam.is_position_behind(wp)
+		var sp := cam.unproject_position(wp)
+		if not behind and sp.x > 40 and sp.x < vs.x - 40 and sp.y > 40 and sp.y < vs.y - 40:
+			continue
+		var dir := (sp - ctr)
+		if behind:
+			dir = -dir
+		if dir.length() < 1.0:
+			dir = Vector2(0, 1)
+		dir = dir.normalized()
+		# push to an ellipse just inside the screen edge
+		var r := Vector2(vs.x * 0.5 - 70, vs.y * 0.5 - 90)
+		var t := 1.0 / sqrt(pow(dir.x / r.x, 2) + pow(dir.y / r.y, 2))
+		var pos := ctr + dir * t
+		var big: bool = c.marked or c.is_boss
+		var col := Color(1, 0.15, 0.1, 0.95) if big else Color(1, 0.55, 0.15, 0.85)
+		var sz := (26.0 if big else 18.0) * clampf(1.4 - e[0] / 140.0, 0.7, 1.3)
+		var perp := Vector2(-dir.y, dir.x)
+		var pts := PackedVector2Array([pos + dir * sz, pos - dir * sz * 0.6 + perp * sz * 0.7, pos - dir * sz * 0.25, pos - dir * sz * 0.6 - perp * sz * 0.7])
+		arrows.draw_colored_polygon(pts, col)
+		arrows.draw_polyline(PackedVector2Array([pts[0], pts[1], pts[2], pts[3], pts[0]]), Color(0, 0, 0, 0.8), 2.0, true)
+		arrows.draw_string(UI.title_font(), pos - dir * sz * 1.9 - Vector2(18, -6), str(int(e[0])) + "m", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, col)
+		shown += 1
 
 func special_ready() -> void:
 	_ready_t = 2.5
@@ -377,6 +429,7 @@ func tick(dt: float) -> void:
 	else:
 		enemies_lbl.text = ("BOSS" if M.boss and not M.boss.dead else str(left) + (" ENEMY LEFT" if left == 1 else " ENEMIES LEFT"))
 	speed_lbl.text = str(int(absf(p.fwd_speed()) * 3.6)) + " KM/H"
+	arrows.queue_redraw()
 	var per: float = 16.0 * Game.special_mul()
 	sp_lbl.text = "%s  [%s]   %s" % [p.def.get("sp", "SPECIAL"), _sp_key(), ("READY x%d" % p.sig.n) if p.sig.n > 0 else "CHARGING"]
 	sp_bar.value = 100.0 if p.sig.n >= p.sig.max else p.sig.t / per * 100.0

@@ -956,6 +956,10 @@ func _stage_intro() -> void:
 		var ol := UI.label("OPPONENTS:  " + "  ·  ".join(names), 26, Color(1, 0.4, 0.25), true, 4)
 		ol.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		v.add_child(ol)
+	var ns := int(Game.profile.stars.get(st.level, 0))
+	var sl := UI.label("YOUR STARS HERE: " + "★".repeat(ns) + "☆".repeat(3 - ns) + "      BEST SCORE: %d" % int(Game.profile.best.get(st.level, 0)), 22, Color(1, 0.85, 0.3), true)
+	sl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(sl)
 	var lv := UI.label("LIVES: " + "♥ ".repeat(Game.lives), 24, Color(1, 0.3, 0.3), true)
 	lv.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(lv)
