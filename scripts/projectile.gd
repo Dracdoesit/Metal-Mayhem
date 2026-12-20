@@ -28,6 +28,7 @@ func setup(owner_car: Car, k: String, pos: Vector3, dir: Vector3, tgt: Car = nul
 	shooter = owner_car
 	kind = k
 	mode = m
+	add_to_group("proj")
 	P = Data.PROJ.get(k, {"spd": 30.0, "max": 30.0, "turn": 0.0, "dmg": 30.0, "splash": 8.0, "life": 6.0, "home": false, "size": 1.0, "col": Color(1, 0.6, 0.2)})
 	position = pos
 	target = tgt

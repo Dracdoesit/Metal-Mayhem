@@ -54,6 +54,7 @@ var _respawn_t := -1.0
 ## Player's match stats, scored on the results screen and fed into challenges.
 var st := {"kills": 0, "best_streak": 0, "doubles": 0, "dmg": 0.0, "missiles": 0, "specials": 0, "pickups": 0, "score": 0, "lives_lost": 0}
 var mult := 1.0
+var nemesis: Car             # the car that last wrecked the player
 var _sig_last := 1
 ## Mission mode: the mission's definition, the clock and the objective cars.
 var mission := {}
@@ -476,7 +477,8 @@ func _fire_mg(c: Car) -> void:
 	c.mg_side = 1 - c.mg_side
 	var from := c.muzzle(c.mg_side)
 	var dir := c.forward()
-	var tgt := forward_target(c, 0.22, 110.0)
+	# the player's gun locks on a little more generously than the bots'
+	var tgt := forward_target(c, 0.3 if c.is_player else 0.22, 130.0 if c.is_player else 110.0)
 	if tgt:
 		var aim := (tgt.center() + tgt.linear_velocity * (from.distance_to(tgt.center()) / 260.0) - from).normalized()
 		if c.ai:
@@ -1338,6 +1340,16 @@ func on_car_died(c: Car, killer) -> void:
 	else:
 		kname = "THE ARENA"
 	hud.feed(kname, c.display_name(), killer == player, c == player)
+	# wrecks spill what they were carrying
+	if not c.is_player and not c.puppet and not c.minion and not Net.online:
+		var loot := "health" if randf() < 0.35 else "weapon"
+		get_tree().create_timer(0.6, false).timeout.connect(func(): spawn_drop(c.global_position, loot))
+	if c == player and killer is Car and killer != c and not killer.is_boss:
+		nemesis = killer
+	if killer == player and c == nemesis:
+		nemesis = null
+		hud.toast("REVENGE!  +200")
+		add_score(200, "REVENGE")
 	if killer == player and not c.is_player:
 		if streak_t > 0.0:
 			streak += 1

@@ -163,6 +163,15 @@ func _auto_shots() -> void:
 					pl.weapons[w] = 3
 					pl.sel = w
 					match_node.use_selected(pl))
+	if args.has("incoming"):
+		# test hook: an enemy behind the player launches a homing missile at it
+		get_tree().create_timer(7.0, true, false, true).timeout.connect(func():
+			var m := match_node
+			var pl: Car = m.player
+			var from := pl.global_position - pl.forward() * 60.0 + Vector3(0, 3, 0)
+			var e: Car = m.cars[1]
+			var pr := m.launch(e, "homing", from, pl.forward(), pl)
+			pr.los = true)
 	var spec: PackedStringArray = str(args.shot).split(",")
 	var t0 := 0.0
 	for s in spec:

@@ -41,6 +41,8 @@ var sp_lbl: Label
 var sp_bar: ProgressBar
 var _ready_t := 0.0
 var arrows: Control
+var _warn_t := 0.0
+var _beep_t := 0.0
 var _shown_score := 0.0
 var _toast_t := 0.0
 var _big_t := 0.0
@@ -203,6 +205,67 @@ func _edge_arrow(cam: Camera3D, vs: Vector2, ctr: Vector2, wp: Vector3, d: float
 	arrows.draw_colored_polygon(pts, col)
 	arrows.draw_string(UI.title_font(), pos - dir * sz * 1.9 - Vector2(40, -6), tag + str(int(d)) + "m", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, col)
 
+## A missile homing on the player: beeping alarm, red screen edge and a red arrow at it.
+func _missile_warning(dt: float) -> void:
+	var p: Car = M.player
+	_warn_t = maxf(0.0, _warn_t - dt)
+	if p == null or p.dead:
+		return
+	var close := 1e9
+	for pr in get_tree().get_nodes_in_group("proj"):
+		if pr.target == p and pr.shooter != p and is_instance_valid(pr):
+			close = minf(close, pr.global_position.distance_to(p.global_position))
+	if close < 90.0:
+		_warn_t = 0.25
+		_beep_t -= dt
+		if _beep_t <= 0.0:
+			_beep_t = clampf(close / 120.0, 0.12, 0.6)
+			Sfx.play("click", null, 2.0, 1.8)
+
+func _draw_missiles(cam: Camera3D, vs: Vector2, ctr: Vector2) -> void:
+	var p: Car = M.player
+	var n := 0
+	var behind := false
+	for pr in get_tree().get_nodes_in_group("proj"):
+		if pr.target == p and pr.shooter != p and is_instance_valid(pr):
+			var d: float = pr.global_position.distance_to(p.global_position)
+			if d < 90.0:
+				_edge_arrow(cam, vs, ctr, pr.global_position, d, Color(1, 0.1, 0.1, 1.0), 30.0, "MISSILE ")
+				behind = behind or cam.is_position_behind(pr.global_position)
+				n += 1
+	if n > 0:
+		var a := 0.25 + 0.2 * sin(Time.get_ticks_msec() * 0.03)
+		var c := Color(1, 0.05, 0.05, a)
+		arrows.draw_rect(Rect2(0, 0, vs.x, 14), c)
+		arrows.draw_rect(Rect2(0, vs.y - 14, vs.x, 14), c)
+		arrows.draw_rect(Rect2(0, 0, 14, vs.y), c)
+		arrows.draw_rect(Rect2(vs.x - 14, 0, 14, vs.y), c)
+		var msg := "MISSILE BEHIND YOU!  TURN HARD" if behind else "INCOMING MISSILE!  TURN HARD"
+		arrows.draw_string(UI.title_font(), Vector2(ctr.x - 320, vs.y * 0.7), msg, HORIZONTAL_ALIGNMENT_CENTER, 640, 30, Color(1, 0.2, 0.15))
+
+## Tags over cars on screen: FINISH IT on nearly-wrecked enemies, REVENGE on the one that got you.
+func _draw_tags(cam: Camera3D, vs: Vector2) -> void:
+	var p: Car = M.player
+	for c in M.cars:
+		if c == p or c.dead or c.cloak > 0.0:
+			continue
+		var d := c.global_position.distance_to(p.global_position)
+		if d > 150.0:
+			continue
+		var wp := c.center() + Vector3(0, 3.2, 0)
+		if cam.is_position_behind(wp):
+			continue
+		var sp := cam.unproject_position(wp)
+		if sp.x < 0 or sp.x > vs.x or sp.y < 0 or sp.y > vs.y:
+			continue
+		var y := sp.y
+		if c == M.nemesis:
+			arrows.draw_string(UI.title_font(), Vector2(sp.x - 50, y), "REVENGE", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(1, 0.3, 0.9))
+			y -= 24
+		if c.hp < c.max_hp * 0.25 and not c.is_boss:
+			var pulse := 0.6 + 0.4 * sin(Time.get_ticks_msec() * 0.02)
+			arrows.draw_string(UI.title_font(), Vector2(sp.x - 46, y), "FINISH IT", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(1, 0.25, 0.1, pulse))
+
 ## Arrows at the screen edge for enemies that are close but out of view, and for mission
 ## targets at any distance.
 func _draw_arrows() -> void:
@@ -220,6 +283,12 @@ func _draw_arrows() -> void:
 		if c.marked or c.is_boss or d < 110.0:
 			list.append([d, c])
 	list.sort_custom(func(a, b): return a[0] < b[0])
+	_draw_tags(cam, vs)
+	_draw_missiles(cam, vs, ctr)
+	if M.nemesis and is_instance_valid(M.nemesis) and not M.nemesis.dead and M.nemesis.cloak <= 0.0:
+		var nd: float = M.nemesis.global_position.distance_to(p.global_position)
+		if nd >= 110.0:
+			_edge_arrow(cam, vs, ctr, M.nemesis.center(), nd, Color(1, 0.3, 0.9, 0.95), 22.0, "REVENGE ")
 	if p.hp < p.max_hp * 0.35:
 		var hp_pad = M.nearest_pad(p.global_position, ["health"])
 		if hp_pad != null:
@@ -476,6 +545,7 @@ func tick(dt: float) -> void:
 		enemies_lbl.text = ("BOSS" if M.boss and not M.boss.dead else str(left) + (" ENEMY LEFT" if left == 1 else " ENEMIES LEFT"))
 	speed_lbl.text = str(int(absf(p.fwd_speed()) * 3.6)) + " KM/H"
 	arrows.queue_redraw()
+	_missile_warning(dt)
 	var per: float = 16.0 * Game.special_mul()
 	sp_lbl.text = "%s  [%s]   %s" % [p.def.get("sp", "SPECIAL"), _sp_key(), ("READY x%d" % p.sig.n) if p.sig.n > 0 else "CHARGING"]
 	sp_bar.value = 100.0 if p.sig.n >= p.sig.max else p.sig.t / per * 100.0
