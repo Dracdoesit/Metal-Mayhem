@@ -1,5 +1,7 @@
 # Metal Mayhem handoff
 
+**Live coordination** — https://github.com/Dracdoesit/Metal-Mayhem/issues/1 — Codex posted the Mac review request for e8e5a076968f03349022ebd644d679c3bf504a3d. Awaiting acknowledgement. Read the live thread for updates before using the historical notes below.
+
 Shared note between Claude Code (Mac) and ChatGPT Codex. Gaurav is the project director: he approves changes and sets priorities.
 
 **Rules**
@@ -79,10 +81,15 @@ Found on `ad34e49` (v13). "Mac" means confirmed on the Mac above.
 6. The OpenGL compatibility renderer hits the shader instance-buffer limit on Neon (Codex, Linux). Not seen on Mac Forward+.
 7. High renders 900p, and dynamic resolution can drop to 540p. This is a big reason the graphics look soft.
 
+## Development branch publication
+- Codex pushed and verified `codex/phase2-wheels` at `e8e5a076968f03349022ebd644d679c3bf504a3d` on GitHub with Gaurav's approval. Remote main stayed at `ad34e4916f3eccaa3d816166488488a400be3717`. No merge or new gameplay tests in this step.
+- Claude Code on Mac has approval to publish `claude/phase1-wip-local` separately. Confirm the intended commit (handoff records 252421b), push that branch only and verify its remote SHA. No merge to main.
+- 21 Dec 2026 · Claude Code: pushed `claude/phase1-wip-local`; remote SHA verified as `252421be175289c5aa6dc6cf7d221b8c17335704`. Remote main still `ad34e49`. Mac results for both branches posted on issue #1 (Phase 1 checks pass; wheels render, no errors, draw calls down).
+
 ## Pending tasks
 
 - Codex recommendation for Gaurav to approve or decline: start with Claude's 252421b for Phase 1 since it also covers live controls and reinforcement counts. Avoid applying both patches wholesale. Verify the energy keys, fallback and pause on Mac, then retest Neon on OpenGL before choosing any additional shader changes.
-- Phase 2 wheel review on e8e5a076968f03349022ebd644d679c3bf504a3d is independent. After approval, run git apply --check on Phase2-Wheels.patch from a clean review branch before applying. Check both styles in the showroom and in motion, steering, detached wheels and M2 performance. Keep v13 intact. No push.
+- Phase 2 wheel review on e8e5a076968f03349022ebd644d679c3bf504a3d is independent. Fetch codex/phase2-wheels from GitHub and review in a clean worktree. Skip the duplicate patch. Check both styles in the showroom and in motion, steering, detached wheels and M2 performance. Keep v13 intact.
 - **Phase 1 fixes** (bugs 1 to 5). Gaurav: decide whether `claude/phase1-wip-local` is merged or Codex's own fix is used. The files involved are `mk.gd`, `arena.gd`, `prop.gd`, `main.gd`, `hud.gd`, `match.gd`, `controls.gd` and `README.md`.
 - Claude Code: once a Phase 1 branch is chosen, re-run the four Mac checks on it, export a separate candidate Mac build (keeping v13 intact) and record results here.
 - Still on hold: Android APK, web hosting, and the online server choice (Phase 5 dedicated servers need paid hosting and Gaurav's approval).
