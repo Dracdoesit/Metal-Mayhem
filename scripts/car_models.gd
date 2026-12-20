@@ -334,10 +334,11 @@ static func build(style: String, d: Dictionary) -> Dictionary:
 				_w(-2.6, 0.0, -2.2, 1.0, 0.8, false), _w(2.6, 0.0, -2.2, 1.0, 0.8, false),
 				_w(-2.6, 0.0, -4.6, 1.0, 0.8, false), _w(2.6, 0.0, -4.6, 1.0, 0.8, false)]
 			r.muzzle_special = Vector3(0, 4.1, 5.2)
-	# headlight / taillight meshes
-	for h in r.head:
+	var modelled := _use_model(style, root, col, glow)
+	# headlight / taillight meshes (modelled cars carry their own)
+	for h in ([] if modelled else r.head):
 		MK.add(root, MK.cyl(0.14, 0.14, 0.06, 12), HL, h, Vector3(PI / 2, 0, 0), Vector3.ONE, false)
-	for t in r.tail:
+	for t in ([] if modelled else r.tail):
 		MK.add(root, MK.box(Vector3(0.32, 0.12, 0.05)), TL, t, Vector3.ZERO, Vector3.ONE, false)
 	# hood guns
 	for g in r.guns:
@@ -348,6 +349,61 @@ static func build(style: String, d: Dictionary) -> Dictionary:
 		MK.hcyl(gm, 0.05, 0.6, M, Vector3(0, 0.03, 0.4), "z", 8)
 		MK.hcyl(gm, 0.07, 0.12, DK, Vector3(0, 0.03, 0.7), "z", 8)
 	return r
+
+## Bodies modelled in Blender (tools/blender/cars.py). Each .glb replaces the procedural body
+## for its style; wheels, guns and gameplay points above stay as they are.
+const MODEL_DIR := "res://models/cars/"
+
+static func _use_model(style: String, root: Node3D, col: Color, glow: Color) -> bool:
+	var path := MODEL_DIR + style + ".glb"
+	if not ResourceLoader.exists(path):
+		return false
+	for c in root.get_children():
+		root.remove_child(c)
+		c.free()
+	var scene := load(path) as PackedScene
+	var inst := scene.instantiate()
+	root.add_child(inst)
+	for mi in _meshes_in(inst):
+		var mesh: Mesh = (mi as MeshInstance3D).mesh
+		for i in mesh.get_surface_count():
+			var m: Material = mesh.surface_get_material(i)
+			var role: String = m.resource_name.get_slice(".", 0) if m else ""
+			var gm := _role_material(role, col, glow)
+			if gm:
+				(mi as MeshInstance3D).set_surface_override_material(i, gm)
+	return true
+
+static func _meshes_in(n: Node) -> Array:
+	var out := []
+	if n is MeshInstance3D:
+		out.append(n)
+	for c in n.get_children():
+		out.append_array(_meshes_in(c))
+	return out
+
+static func _role_material(role: String, col: Color, glow: Color) -> Material:
+	match role:
+		"paint": return MK.paint(col)
+		"paint2": return MK.paint(col.darkened(0.45))
+		"trim": return MK.paint(Color(0.92, 0.9, 0.86))
+		"red": return MK.paint(Color(0.75, 0.05, 0.05))
+		"dark": return MK.metal(Color(0.09, 0.09, 0.1), 0.6)
+		"metal": return MK.metal()
+		"chrome": return MK.chrome()
+		"glass": return MK.glass()
+		"rubber": return MK.rubber()
+		"glow": return MK.glow(glow, 5.0)
+		"head": return MK.glow(Color(1.0, 0.95, 0.85), 7.0)
+		"tail": return MK.glow(Color(1.0, 0.06, 0.03), 5.0)
+		"amber": return MK.glow(Color(1, 0.75, 0.3), 6.0)
+		"blue": return MK.glow(Color(0.1, 0.3, 1.0), 8.0)
+		"gold": return MK.surf(Color(0.85, 0.6, 0.18), {"metallic": 1.0, "roughness": 0.25, "grime": 0.3, "edge_wear": 0.2, "variation": 0.1})
+		"hazard": return MK.surf(Color(0.85, 0.65, 0.05), {"metallic": 0.6, "roughness": 0.5, "stripes": 0.5, "stripe_color": Color(0.05, 0.05, 0.05), "grime": 0.5, "edge_wear": 0.6})
+		"tank": return MK.surf(Color(0.72, 0.72, 0.7), {"metallic": 0.95, "roughness": 0.25, "grime": 0.45, "edge_wear": 0.3, "tex_scale": 0.5, "variation": 0.15})
+		"wood": return MK.surf(Color(0.22, 0.12, 0.07), {"roughness": 0.55, "variation": 0.4, "metallic": 0.1, "clearcoat": 0.5})
+		"orange": return MK.surf(Color(0.95, 0.55, 0.05), {"roughness": 0.6})
+	return null
 
 static func _w(x: float, y: float, z: float, rad: float, w: float, front: bool, style := "std") -> Dictionary:
 	return {"pos": Vector3(x, y, z), "r": rad, "w": w, "front": front, "style": style}
