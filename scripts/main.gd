@@ -120,11 +120,12 @@ func _auto_shots() -> void:
 					c.freeze(6.0))
 	if args.has("missiletest"):
 		# test hook: the player fires one of each missile family in quick succession
-		for k in 3:
+		var seq: Array = str(args.missiletest).split("+") if str(args.missiletest) not in ["", "true"] else ["homing", "fire", "power"]
+		for k in seq.size():
 			get_tree().create_timer(8.0 + k * 0.3, true, false, true).timeout.connect(func():
 				if match_node and match_node.player:
 					var pl = match_node.player
-					var w: String = ["homing", "fire", "power"][k]
+					var w: String = seq[k]
 					pl.weapons[w] = 3
 					pl.sel = w
 					match_node.use_selected(pl))

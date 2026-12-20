@@ -540,7 +540,9 @@ func use_selected(c: Car) -> void:
 	var top := c.to_global(Vector3(0, c.build.guns[0].y + 0.4, c.build.guns[0].z))
 	match w:
 		"homing":
-			launch(c, "homing", top, (f + Vector3(0, 0.08, 0)).normalized(), forward_target(c, 1.0, 160.0))
+			# kicks out up and to one side, then curves in on the target
+			var side := c.global_basis.x * (1.0 if randf() < 0.5 else -1.0)
+			launch(c, "homing", top, (f + Vector3(0, 0.55, 0) + side * 0.6).normalized(), forward_target(c, 1.0, 160.0))
 			Sfx.play("missile", top)
 		"fire":
 			launch(c, "fire", top, f, null)
@@ -581,14 +583,35 @@ func drop_mine(c: Car) -> void:
 	pos.y = arena.ground_height(pos.x, pos.z) + 0.05
 	var n := Node3D.new()
 	add_child(n)
-	n.global_position = pos
-	MK.add(n, MK.cyl(0.75, 0.85, 0.32, 16), MK.metal(Color(0.15, 0.15, 0.15), 0.5), Vector3(0, 0.16, 0))
+	var body := Node3D.new()
+	n.add_child(body)
+	MK.add(body, MK.cyl(0.75, 0.85, 0.32, 16), MK.metal(Color(0.15, 0.15, 0.15), 0.5), Vector3(0, 0.16, 0))
+	MK.add(body, MK.cyl(0.78, 0.78, 0.08, 16), MK.surf(Color(0.9, 0.7, 0.05), {"stripes": 0.2, "stripe_color": Color(0.05, 0.05, 0.05)}), Vector3(0, 0.2, 0))
+	var spikes := Node3D.new()
+	body.add_child(spikes)
 	for i in 6:
 		var a := TAU * i / 6.0
-		MK.add(n, MK.cyl(0.04, 0.06, 0.25, 6), MK.metal(Color(0.5, 0.5, 0.5)), Vector3(sin(a) * 0.55, 0.42, cos(a) * 0.55))
-	var led := MK.add(n, MK.sphere(0.16, 8), MK.glow(Color(1, 0.1, 0.15), 10.0), Vector3(0, 0.38, 0))
-	mines.append({"node": n, "pos": pos, "owner": c, "arm": 0.8, "life": 45.0, "led": led, "t": 0.0})
-	Sfx.play("clink", pos)
+		MK.add(spikes, MK.cyl(0.04, 0.06, 0.25, 6), MK.metal(Color(0.5, 0.5, 0.5)), Vector3(sin(a) * 0.55, 0.42, cos(a) * 0.55))
+	spikes.scale = Vector3(1, 0.05, 1)
+	var led := MK.add(body, MK.sphere(0.16, 8), MK.glow(Color(1, 0.1, 0.15), 10.0), Vector3(0, 0.38, 0))
+	# tossed out of the back: arcs over, tumbling, lands with a thump, then the spikes pop up
+	var start: Vector3 = c.global_position - f * (c.body_len * 0.5) + Vector3(0, 1.4, 0)
+	n.global_position = start
+	body.rotation = Vector3(randf() * TAU, 0, randf() * TAU)
+	var tw := create_tween()
+	tw.tween_method(func(t: float):
+		if is_instance_valid(n):
+			n.global_position = start.lerp(pos, t) + Vector3(0, sin(t * PI) * 2.2, 0)
+			body.rotation = body.rotation.lerp(Vector3.ZERO, t * 0.35), 0.0, 1.0, 0.45)
+	tw.tween_callback(func():
+		if is_instance_valid(n):
+			body.rotation = Vector3.ZERO
+			fx.puff(pos, 0.6)
+			Sfx.play("thump", pos, -6.0)
+	)
+	tw.tween_property(spikes, "scale", Vector3.ONE, 0.2).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	mines.append({"node": n, "pos": pos, "owner": c, "arm": 0.9, "life": 45.0, "led": led, "t": 0.0})
+	Sfx.play("clink", start)
 
 func _update_mines(dt: float) -> void:
 	var keep := []
@@ -674,9 +697,17 @@ func projectile_hit(p: Projectile, pos: Vector3, direct: Car, collider) -> void:
 	match p.kind:
 		"napalm":
 			var gp := Vector3(pos.x, arena.ground_height(pos.x, pos.z) + 0.1, pos.z)
-			fx.explosion(gp, 0.8, Color(1, 0.5, 0.1))
+			# the canister bursts and splashes burning fuel around
+			fx.explosion(gp, 1.1, Color(1, 0.5, 0.1))
+			fx.flash(gp + Vector3(0, 2, 0), Color(1, 0.5, 0.1), 10.0, 22.0, 0.5)
 			Sfx.play("explode_small", gp)
+			Sfx.play("flame", gp, 2.0)
 			make_fire(gp, 7.0, 6.0, src)
+			for k in 3:
+				var a := TAU * k / 3.0 + randf() * 0.8
+				var sp := gp + Vector3(sin(a), 0, cos(a)) * randf_range(4.0, 6.5)
+				sp.y = arena.ground_height(sp.x, sp.z) + 0.1
+				make_fire(sp, 3.5, 4.5, src)
 			if direct:
 				direct.take_damage(20.0, src, "napalm")
 			return

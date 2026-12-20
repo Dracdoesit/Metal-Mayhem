@@ -18,6 +18,8 @@ var _body: Node3D
 var _t := 0.0
 var _wobble := 0.0
 var trail2: GPUParticles3D
+var _phase := 0.0
+var _spin := Vector3.ZERO
 
 static var _mesh_cache := {}
 
@@ -35,6 +37,7 @@ func setup(owner_car: Car, k: String, pos: Vector3, dir: Vector3, tgt: Car = nul
 	else:
 		vel = v0
 		life = 8.0 if mode == "lob" else 3.2
+	_phase = randf() * TAU
 	_build_visual()
 
 func _build_visual() -> void:
@@ -42,19 +45,53 @@ func _build_visual() -> void:
 	var s: float = P.size
 	var body := Node3D.new()
 	add_child(body)
-	if kind in ["napalm", "mortar"]:
+	if kind == "napalm":
+		# a fuel canister with a burning rag, tumbling end over end
+		_body = body
+		_spin = Vector3(randf_range(7.0, 10.0), randf_range(-2.0, 2.0), randf_range(-3.0, 3.0))
+		MK.add(body, MK.cyl(0.32, 0.32, 0.9, 14), MK.paint(Color(0.7, 0.08, 0.05)))
+		MK.add(body, MK.cyl(0.33, 0.33, 0.14, 14), MK.surf(Color(0.9, 0.7, 0.05), {"stripes": 0.12, "stripe_color": Color(0.05, 0.05, 0.05), "roughness": 0.5}))
+		MK.add(body, MK.cyl(0.08, 0.1, 0.22, 8), MK.metal(Color(0.3, 0.3, 0.3)), Vector3(0, 0.55, 0))
+		MK.add(body, MK.sphere(0.24, 8), MK.additive(Color(1.0, 0.5, 0.1), 3.0, FX.tex_soft()), Vector3(0, 0.75, 0), Vector3.ZERO, Vector3.ONE, false)
+		var fl := FX.flames(0.6)
+		fl.emitting = true
+		fl.position = Vector3(0, 0.7, 0)
+		body.add_child(fl)
+		trail_fx = FX.missile_trail("fire", 0.8)
+		trail_fx.emitting = true
+		add_child(trail_fx)
+		return
+	elif kind == "mortar":
 		MK.add(body, MK.sphere(0.45 * s, 12), MK.glow(col, 4.0))
 		MK.add(body, MK.sphere(0.7 * s, 12), MK.additive(col, 1.2, FX.tex_soft()), Vector3.ZERO, Vector3.ZERO, Vector3.ONE, false)
 	elif kind == "ricochet":
+		_body = body
+		_spin = Vector3(14.0, 3.0, 6.0)
 		MK.add(body, MK.sphere(0.5, 14), MK.metal(Color(0.15, 0.35, 0.2), 0.4))
 		for i in 3:
 			MK.add(body, MK.torus(0.48, 0.55), MK.glow(col, 4.0), Vector3.ZERO, Vector3(i * 1.0, i * 0.7, 0))
+		for i in 6:
+			var a := TAU * i / 6.0
+			MK.add(body, MK.cyl(0.0, 0.1, 0.3, 6), MK.metal(Color(0.6, 0.6, 0.6)), Vector3(sin(a), 0, cos(a)) * 0.55, Vector3(PI / 2, a, 0))
 	elif kind == "drone":
 		MK.add(body, MK.sphere(0.35, 10), MK.metal(Color(0.12, 0.1, 0.15), 0.4))
 		MK.add(body, MK.sphere(0.16, 8), MK.glow(col, 8.0), Vector3(0, 0, 0.28))
 		MK.add(body, MK.box(Vector3(1.0, 0.04, 0.2)), MK.metal(Color(0.2, 0.2, 0.2)), Vector3(0, 0.1, 0))
 	elif kind == "ice":
-		MK.add(body, MK.sphere(0.5, 12), MK.glow(col, 5.0), Vector3.ZERO, Vector3.ZERO, Vector3(1, 1, 2.2))
+		# a spinning ice crystal with a frost glow and a snowy trail
+		_body = body
+		_spin = Vector3(0, 0, 10.0)
+		var ice := MK.glass()
+		MK.add(body, MK.cyl(0.0, 0.32, 0.9, 6), MK.glow(col, 3.0), Vector3(0, 0, 0.45), Vector3(PI / 2, 0, 0))
+		MK.add(body, MK.cyl(0.32, 0.0, 0.6, 6), MK.glow(col.lightened(0.3), 3.0), Vector3(0, 0, -0.3), Vector3(PI / 2, 0, 0))
+		for i in 3:
+			var a := TAU * i / 3.0
+			MK.add(body, MK.cyl(0.0, 0.12, 0.5, 5), ice, Vector3(sin(a) * 0.3, cos(a) * 0.3, 0), Vector3(0, 0, -a))
+		MK.add(body, MK.sphere(0.8, 10), MK.additive(col, 1.0, FX.tex_soft()), Vector3.ZERO, Vector3.ZERO, Vector3.ONE, false)
+		trail_fx = FX.missile_trail("white", 0.7)
+		trail_fx.emitting = true
+		add_child(trail_fx)
+		return
 	elif kind == "shell":
 		MK.add(body, MK.sphere(0.4, 10), MK.glow(col, 6.0), Vector3.ZERO, Vector3.ZERO, Vector3(1, 1, 2.5))
 	else:
@@ -126,7 +163,10 @@ func _missile(body: Node3D, col: Color, s: float) -> void:
 		MatchScene.current.fx.flash(position, Color(1, 0.7, 0.3), 4.0 if fam != "heavy" else 9.0, 8.0)
 
 func _process(dt: float) -> void:
-	if _body == null:
+	if _body == null or mode != "fly":
+		return
+	if kind == "ice":
+		_body.rotation.z += dt * 10.0
 		return
 	_t += dt
 	# spin about the flight axis, flame flicker, and a weave for homing darts
@@ -135,7 +175,7 @@ func _process(dt: float) -> void:
 		var f := 0.75 + 0.5 * absf(sin(_t * 47.0)) + randf() * 0.2
 		_flame.scale = Vector3(1.0, f, 1.0)
 	if _wobble > 0.0:
-		_body.position = Vector3(sin(_t * 11.0) * 0.18, cos(_t * 9.0) * 0.12, 0)
+		_body.position = Vector3(sin(_t * 11.0) * 0.08, cos(_t * 9.0) * 0.06, 0)
 
 func _physics_process(dt: float) -> void:
 	var M = MatchScene.current
@@ -152,7 +192,10 @@ func _physics_process(dt: float) -> void:
 		if P.home and is_instance_valid(target) and not target.dead and target.cloak <= 0.0:
 			var to_t: Vector3 = (target.center() - from).normalized()
 			var cur := vel.normalized()
-			var nd := cur.slerp(to_t, clampf(P.turn * dt, 0.0, 1.0)).normalized()
+			# homing darts start lazy and tighten up, so they swing out in a curve first
+			var age: float = P.life - life
+			var turn: float = P.turn * (clampf(age / 0.7, 0.25, 1.0) if kind == "homing" else 1.0)
+			var nd := cur.slerp(to_t, clampf(turn * dt, 0.0, 1.0)).normalized()
 			_speed = minf(P.max, _speed + 40.0 * dt)
 			vel = nd * _speed
 		else:
@@ -162,6 +205,16 @@ func _physics_process(dt: float) -> void:
 			vel.y -= 2.0 * dt
 	else:
 		vel.y -= 26.0 * dt
+	if kind == "homing" and mode == "fly":
+		# a weave on top of the steering: the dart snakes side to side and up and down
+		var age2: float = P.life - life
+		var near := 1.0
+		if is_instance_valid(target):
+			near = clampf((target.center().distance_to(from) - 6.0) / 25.0, 0.0, 1.0)
+		var side := vel.cross(Vector3.UP).normalized()
+		var up := side.cross(vel).normalized()
+		vel += (side * sin(age2 * 7.0 + _phase) * 38.0 + up * cos(age2 * 5.0 + _phase) * 14.0) * dt * near
+		vel = vel.normalized() * _speed
 	var to := from + vel * dt
 	var space := get_world_3d().direct_space_state
 	var q := PhysicsRayQueryParameters3D.create(from, to, 1 | 2 | 4)
@@ -175,6 +228,9 @@ func _physics_process(dt: float) -> void:
 			vel = vel.bounce(n) * 0.72
 			global_position = hit.position + n * 0.3
 			bounces += 1
+			_spin = Vector3(randf_range(-20, 20), randf_range(-20, 20), randf_range(-20, 20))
+			M.fx.sparks(global_position, 18, Color(0.5, 1.0, 0.6))
+			M.fx.flash(global_position, Color(0.4, 1.0, 0.5), 3.0, 8.0, 0.15)
 			Sfx.play("clink", global_position, -6.0)
 			return
 		_detonate(hit.position, col if col is Car else null, col)
@@ -189,6 +245,10 @@ func _physics_process(dt: float) -> void:
 				_detonate(to, c)
 				return
 	global_position = to
+	if mode != "fly":
+		if _body and _spin != Vector3.ZERO:
+			_body.rotation += _spin * dt
+		return
 	if vel.length() > 0.1:
 		look_at(to + vel, Vector3.UP if absf(vel.normalized().y) < 0.98 else Vector3.RIGHT)
 		rotate_object_local(Vector3.UP, PI)
