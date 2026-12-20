@@ -18,22 +18,82 @@ static func tube(p: Node3D, a: Vector3, b: Vector3, r: float, mat: Material) -> 
 		mi.basis = Basis(axis, up.angle_to(dir))
 	return mi
 
+# Share immutable geometry only. Suspension, steering and debris still own their nodes.
+static var _wheel_cache := {}
+
 static func wheel_mesh(r: float, w: float, style := "std") -> Node3D:
+	var key := Vector3(r, w, 1.0 if style == "chrome" else 0.0)
+	if not _wheel_cache.has(key):
+		_wheel_cache[key] = _make_wheel(r, w, style)
 	var n := Node3D.new()
-	var tire := MK.add(n, MK.cyl(r, r, w, 28), MK.rubber(), Vector3.ZERO, Vector3(0, 0, PI / 2))
+	var tire := MeshInstance3D.new()
+	tire.mesh = _wheel_cache[key]
 	tire.name = "tire"
-	# tread ridges
-	var tread := MK.rubber()
-	for i in 14:
-		var a := TAU * i / 14.0
-		MK.add(n, MK.box(Vector3(w * 1.02, r * 0.12, r * 0.22)), tread, Vector3(0, sin(a) * r * 0.97, cos(a) * r * 0.97), Vector3(-a, 0, 0))
-	var rim_mat := MK.metal(Color(0.5, 0.5, 0.52), 0.3) if style != "chrome" else MK.chrome()
-	MK.add(n, MK.cyl(r * 0.62, r * 0.62, w * 1.04, 20), rim_mat, Vector3.ZERO, Vector3(0, 0, PI / 2))
-	MK.add(n, MK.cyl(r * 0.2, r * 0.26, w * 1.12, 10), MK.chrome(), Vector3.ZERO, Vector3(0, 0, PI / 2))
-	for i in 5:
-		var a := TAU * i / 5.0
-		MK.add(n, MK.box(Vector3(w * 1.08, r * 0.1, r * 0.5)), MK.metal(Color(0.2, 0.2, 0.2)), Vector3(0, sin(a) * r * 0.32, cos(a) * r * 0.32), Vector3(-a, 0, 0))
+	n.add_child(tire)
 	return n
+
+# Revolve a section from the inner face to the outer face around the axle (+X).
+# Each strip has its own normals so the rim lip retains a machined edge.
+static func _turn(st: SurfaceTool, profile: PackedVector2Array, steps: int) -> void:
+	for j in range(1, profile.size()):
+		var delta := (profile[j] - profile[j - 1]).normalized()
+		for i in steps:
+			for k in [0, 1, 3, 0, 3, 2]:
+				var p := profile[j - 1 + (k & 1)]
+				var angle: float = TAU * (i + (k >> 1)) / steps
+				var radial := Vector3(0, cos(angle), sin(angle))
+				st.set_normal(radial * delta.x - Vector3.RIGHT * delta.y)
+				st.set_uv(Vector2(p.x, angle / TAU))
+				st.set_tangent(Plane(Vector3(0, -sin(angle), cos(angle)), 1))
+				st.add_vertex(Vector3.RIGHT * p.x + radial * p.y)
+
+static func _make_wheel(r: float, w: float, style: String) -> ArrayMesh:
+	var mesh := ArrayMesh.new()
+	var st := SurfaceTool.new()
+	var h := w * 0.5
+	var chrome := style == "chrome"
+	var spokes := 8 if chrome else 5
+	var segments := 40 if chrome else 32
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_material(MK.rubber())
+	_turn(st, [Vector2(-h,0.57*r), Vector2(-h,0.83*r), Vector2(-0.94*h,0.91*r),
+		Vector2(-0.78*h,0.96*r), Vector2(0.78*h,0.96*r), Vector2(0.94*h,0.91*r),
+		Vector2(h,0.83*r), Vector2(h,0.77*r), Vector2(0.98*h,0.75*r),
+		Vector2(h,0.73*r), Vector2(h,0.57*r)], segments)
+	st.index()
+	var tread := MK.box(Vector3(w*0.44, r*0.06, r*0.16))
+	for i in 24:
+		var spin := Basis(Vector3.RIGHT, TAU * i / 24.0)
+		for side in [-1, 1]:
+			var pos := Vector3(side*h*0.46, r*0.968, 0)
+			st.append_from(tread, 0, Transform3D(spin * Basis(Vector3.UP, side*0.28), spin * pos))
+	st.commit(mesh)
+
+	# Recessed brake disc, central hub and lug nuts.
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_material(MK.metal(Color(0.16,0.18,0.21), 0.42))
+	var axle := Basis(Vector3.BACK, PI / 2)
+	st.append_from(MK.cyl(r*0.61,r*0.61,w*0.76,segments), 0, Transform3D(axle,Vector3.LEFT*h*0.24))
+	var lug := MK.cyl(r*0.03,r*0.03,w*0.08,6)
+	for i in 5:
+		var a := TAU * i / 5
+		st.append_from(lug, 0, Transform3D(axle,Vector3(h*1.12,cos(a)*r*0.13,sin(a)*r*0.13)))
+	st.commit(mesh)
+
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_material(MK.chrome() if chrome else MK.metal(Color(0.56,0.58,0.62), 0.3))
+	_turn(st, [Vector2(-h,0.60*r),Vector2(h,0.60*r),Vector2(h*1.06,0.58*r),
+		Vector2(h*1.06,0.54*r),Vector2(h*0.94,0.52*r),Vector2(h*0.50,0.52*r)], segments)
+	st.index()
+	st.append_from(MK.cyl(r*0.2,r*0.18,w*0.32,segments), 0, Transform3D(axle,Vector3.RIGHT*h*0.80))
+	st.append_from(MK.cyl(r*0.08,r*0.09,w*0.07,12), 0, Transform3D(axle,Vector3.RIGHT*h*1.14))
+	var spoke := MK.box(Vector3(w*0.13,r*0.43,r*(0.065 if chrome else 0.13)))
+	for i in spokes:
+		var spin := Basis(Vector3.RIGHT, TAU * i / spokes)
+		var pos := Vector3(h*0.85,r*0.35,0)
+		st.append_from(spoke, 0, Transform3D(spin * Basis(Vector3.RIGHT,0.16), spin * pos))
+	st.commit(mesh)
+	return mesh
 
 static func build(style: String, d: Dictionary) -> Dictionary:
 	var root := Node3D.new()
