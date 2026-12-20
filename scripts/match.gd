@@ -74,7 +74,7 @@ func setup(lvl: String, player_key: String, foe_keys: Array, boss_key := "") -> 
 	level_key = lvl
 	level = Data.level(lvl)
 	fx = FX.new()
-	fx.quality_high = Game.settings.gfx == "high"
+	fx.quality_high = Game.hq()
 	add_child(fx)
 	arena = Arena.new()
 	add_child(arena)
