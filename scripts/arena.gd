@@ -24,6 +24,11 @@ var _storm_t := 4.0
 var _time := 0.0
 
 func build(level_key: String) -> void:
+	MK.static_mode = true
+	_build(level_key)
+	MK.static_mode = false
+
+func _build(level_key: String) -> void:
 	L = Data.level(level_key)
 	S = L.S
 	S_in = L.get("S_in", S)

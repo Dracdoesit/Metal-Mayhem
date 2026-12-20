@@ -11,6 +11,13 @@ var visual: Node3D
 var shapes: Array[CollisionShape3D] = []
 
 func setup(k: String, theme: Dictionary) -> void:
+	# props char when wrecked, so they need the per-instance shader
+	var was_static := MK.static_mode
+	MK.static_mode = false
+	_setup(k, theme)
+	MK.static_mode = was_static
+
+func _setup(k: String, theme: Dictionary) -> void:
 	kind = k
 	collision_layer = 4
 	collision_mask = 0
