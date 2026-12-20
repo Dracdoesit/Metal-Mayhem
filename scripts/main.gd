@@ -22,6 +22,8 @@ func _ready() -> void:
 			args[a.substr(2)] = true
 	if args.has("gfx"):
 		Game.settings.gfx = args.gfx
+	if args.has("fixed-resolution"):
+		Game.settings.dynres = false
 	apply_render_scale()
 	get_viewport().size_changed.connect(apply_render_scale)
 	if args.has("auto"):
@@ -81,23 +83,22 @@ func _ready() -> void:
 		get_tree().create_timer(6.0, true, false, true).timeout.connect(func():
 			match_node.hit_test(str(args.hittest).split("+") if str(args.hittest) != "true" else ["homing", "fire", "power"]))
 
-## Render the 3D view at a fixed internal resolution and upscale with FSR, so a Retina
-## screen costs the same as a 1080p one. The HUD still draws at full resolution.
+## Render the 3D view at the preset's internal resolution (Low 720p, Medium 1080p,
+## High 1440p, Ultra 2160p) and scale it to the window: FSR upscaling below the screen's
+## own resolution, supersampling above it. The HUD always draws at full sharpness.
 func apply_render_scale() -> void:
 	var vp := get_viewport()
-	# menus draw at the screen's full (Retina) sharpness; matches draw at 1600x900 and
-	# scale up, which keeps fights at 60 fps
 	var win := get_window()
-	if match_node == null:
-		win.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
-	else:
-		win.content_scale_mode = Window.CONTENT_SCALE_MODE_VIEWPORT
-	var win_h := float(DisplayServer.window_get_size().y) if match_node == null else vp.get_visible_rect().size.y
-	var target: float = {"low": 540.0, "medium": 720.0, "high": 900.0}.get(Game.settings.gfx, 900.0)
-	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR
-	var sc := clampf(target / maxf(win_h, 1.0), 0.4, 1.0)
-	vp.scaling_3d_scale = 1.0 if sc > 0.85 else sc
-	_dyn_max = vp.scaling_3d_scale
+	win.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+	var win_h := float(DisplayServer.window_get_size().y)
+	var target: float = float(Game.GFX_TARGET.get(Game.settings.gfx, 1080))
+	# Godot allows at most 2x supersampling
+	var sc := clampf(target / maxf(win_h, 1.0), 0.25, 2.0)
+	if absf(sc - 1.0) < 0.04:
+		sc = 1.0
+	vp.scaling_3d_scale = sc
+	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if sc < 1.0 else Viewport.SCALING_3D_MODE_BILINEAR
+	_dyn_max = sc
 	vp.fsr_sharpness = 0.4
 	vp.msaa_3d = Viewport.MSAA_DISABLED
 	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
@@ -111,9 +112,13 @@ func apply_render_scale() -> void:
 		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 	if OS.has_environment("MM_SCALE"):
 		vp.scaling_3d_scale = float(OS.get_environment("MM_SCALE"))
-	print("RENDER win=", DisplayServer.window_get_size(), " vp=", vp.get_visible_rect().size, " scale=", vp.scaling_3d_scale)
+	print("RENDER preset=", Game.settings.gfx, " win=", DisplayServer.window_get_size(), " scale=%.2f internal=%s dynamic=%s" % [vp.scaling_3d_scale, str(internal_size()), str(Game.settings.dynres)])
 	if OS.has_environment("MM_BILIN"):
 		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+
+## The size the 3D view is actually rendered at right now, in pixels.
+func internal_size() -> Vector2i:
+	return Vector2i((Vector2(DisplayServer.window_get_size()) * get_viewport().scaling_3d_scale).round())
 
 var _dyn_avg := 10.0
 var _dyn_t := 0.0
@@ -122,7 +127,7 @@ var _dyn_max := 1.0
 ## Drop the 3D resolution a little while the frame rate sags (big fights, lots of fire)
 ## and bring it back once things calm down, so the game holds 60 fps.
 func _dynamic_resolution(dt: float) -> void:
-	if match_node == null or OS.has_environment("MM_SCALE"):
+	if match_node == null or OS.has_environment("MM_SCALE") or not Game.settings.get("dynres", true):
 		return
 	var vp := get_viewport()
 	var rid := vp.get_viewport_rid()
@@ -136,7 +141,9 @@ func _dynamic_resolution(dt: float) -> void:
 	_dyn_t = 0.25
 	var sc := vp.scaling_3d_scale
 	if _dyn_avg > 15.0:
-		sc = maxf(_dyn_max * 0.6, sc - 0.06)
+		# never below 540p, whatever the preset
+		var floor_sc := minf(_dyn_max, 540.0 / maxf(float(DisplayServer.window_get_size().y), 1.0))
+		sc = maxf(floor_sc, sc - 0.06)
 	elif _dyn_avg < 12.5:
 		sc = minf(_dyn_max, sc + 0.03)
 	if not is_equal_approx(sc, vp.scaling_3d_scale):
@@ -252,7 +259,7 @@ func _sim_log() -> void:
 			for k in ks.slice(0, 25):
 				print("CENSUS ", cnt[k], " ", k)
 		if args.has("perf"):
-			print("PERF worst=%dms slow=%d scale=%.2f gpu=%.1f " % [int(_worst_dt * 1000.0), _slow_frames, get_viewport().scaling_3d_scale, _dyn_avg], "fps=%d proc=%.1fms phys=%.1fms draws=%d prims=%dk objs=%d nodes=%d bodies=%d" % [Engine.get_frames_per_second(), Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME) / 1000, Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME), Performance.get_monitor(Performance.OBJECT_NODE_COUNT), Performance.get_monitor(Performance.PHYSICS_3D_ACTIVE_OBJECTS)])
+			print("PERF worst=%dms slow=%d scale=%.2f internal=%dx%d gpu=%.1f " % [int(_worst_dt * 1000.0), _slow_frames, get_viewport().scaling_3d_scale, internal_size().x, internal_size().y, _dyn_avg], "fps=%d proc=%.1fms phys=%.1fms draws=%d prims=%dk objs=%d nodes=%d bodies=%d" % [Engine.get_frames_per_second(), Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME) / 1000, Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME), Performance.get_monitor(Performance.OBJECT_NODE_COUNT), Performance.get_monitor(Performance.PHYSICS_3D_ACTIVE_OBJECTS)])
 			_worst_dt = 0.0
 			_slow_frames = 0
 		print("SIM boss=%s " % (str(int(m.boss.hp)) if m.boss else "-"), "t=%d alive=%d player_hp=%d kills=%d avg_dist=%.0f avg_speed_kmh=%.0f state=%s" % [t, m.enemies_left(), m.player.hp, m.player.kills, d / maxf(1, n), spd / maxf(1, m.cars.size()) * 3.6, m.state])
@@ -900,13 +907,19 @@ func _settings() -> void:
 		Game.save()
 		_settings())
 	v.add_child(bd)
-	var bg := UI.button("GRAPHICS: " + s.gfx.to_upper(), 26)
+	var bg := UI.button("GRAPHICS: %s (%dp)" % [s.gfx.to_upper(), Game.GFX_TARGET.get(s.gfx, 1080)], 26)
 	bg.pressed.connect(func():
-		var o := ["high", "medium", "low"]
-		s.gfx = o[(o.find(s.gfx) + 1) % 3]
+		var o: Array = Game.GFX_ORDER
+		s.gfx = o[(o.find(s.gfx) + 1) % o.size()]
 		Game.save()
 		_settings())
 	v.add_child(bg)
+	var dr := UI.button("RESOLUTION: " + ("AUTO (drops in big fights to hold 60 fps)" if s.get("dynres", true) else "FIXED"), 22)
+	dr.pressed.connect(func():
+		s.dynres = not s.get("dynres", true)
+		Game.save()
+		_settings())
+	v.add_child(dr)
 	var fs := UI.button("FULLSCREEN: " + ("ON" if DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN else "OFF"), 26)
 	fs.pressed.connect(func():
 		if DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN:

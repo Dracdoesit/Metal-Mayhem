@@ -3,7 +3,15 @@ extends Node
 
 const SAVE_PATH := "user://metal_mayhem.save"
 
-var settings := {"diff": "normal", "gfx": "medium", "music": 0.7, "sfx": 0.9, "muted": false}
+var settings := {"diff": "normal", "gfx": "medium", "dynres": true, "music": 0.7, "sfx": 0.9, "muted": false}
+
+## Graphics presets: the height the 3D view is rendered at, before upscaling to the screen.
+const GFX_TARGET := {"low": 720, "medium": 1080, "high": 1440, "ultra": 2160}
+const GFX_ORDER := ["low", "medium", "high", "ultra"]
+
+## High and Ultra turn on the costly effects (volumetric fog, spot shadows, big shadow maps).
+func hq() -> bool:
+	return settings.get("gfx", "medium") in ["high", "ultra"]
 var unlocked_endings: Array = []
 # tournament run
 var mode := "tour"      # "tour" or "battle"

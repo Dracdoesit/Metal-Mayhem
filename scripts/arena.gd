@@ -280,12 +280,12 @@ func _apply_quality() -> void:
 	env.ssil_enabled = false
 	# screen-space reflections: cars and lights mirrored in wet streets and glass
 	env.ssr_enabled = q != "low"
-	env.ssr_max_steps = 48 if q == "high" else 24
+	env.ssr_max_steps = 48 if Game.hq() else 24
 	env.ssr_fade_in = 0.15
 	env.ssr_fade_out = 2.0
 	env.ssr_depth_tolerance = 0.3
-	env.volumetric_fog_enabled = q == "high"
-	env.volumetric_fog_density = 0.005 if q == "high" else 0.0035
+	env.volumetric_fog_enabled = Game.hq()
+	env.volumetric_fog_density = 0.005 if Game.hq() else 0.0035
 	env.volumetric_fog_albedo = theme.fog.lightened(0.4)
 	env.volumetric_fog_emission = theme.fog * 0.02
 	env.volumetric_fog_anisotropy = 0.5
@@ -294,7 +294,13 @@ func _apply_quality() -> void:
 	env.volumetric_fog_sky_affect = 0.0
 	env.volumetric_fog_ambient_inject = 0.1
 	env.sdfgi_enabled = false
-	RenderingServer.directional_shadow_atlas_set_size(4096 if q == "high" else 2048, true)
+	RenderingServer.directional_shadow_atlas_set_size(4096 if Game.hq() else 2048, true)
+	# test hook: MM_OFF=ssr,ssao,fog,glow,shadow turns single effects off to measure their cost
+	var off := OS.get_environment("MM_OFF").split(",")
+	if "ssr" in off: env.ssr_enabled = false
+	if "ssao" in off: env.ssao_enabled = false
+	if "fog" in off: env.volumetric_fog_enabled = false
+	if "glow" in off: env.glow_enabled = false
 	if OS.has_environment("MM_NOGLOW"):
 		env.glow_enabled = false
 		env.adjustment_enabled = false
@@ -326,7 +332,7 @@ func _flood_tower(p: Vector3) -> void:
 	sl.spot_angle = 30.0
 	sl.spot_attenuation = 0.6
 	sl.light_volumetric_fog_energy = 2.5
-	sl.shadow_enabled = Game.settings.gfx == "high"
+	sl.shadow_enabled = Game.hq()
 	flood_lights.append(sl)
 
 # ---------------------------------------------------------------- terrain
