@@ -5,6 +5,16 @@ static var _shader: Shader
 static var _noise: Texture2D
 static var _normal: Texture2D
 static var _mat_cache := {}
+## While true (arena scenery), materials use a copy of the shader without per-instance
+## uniforms: thousands of static meshes then take no space in the instance buffer.
+static var static_mode := false
+static var _shader_static: Shader
+static var _photo_static: Shader
+
+static func _strip_instance(sh: Shader) -> Shader:
+	var s := Shader.new()
+	s.code = sh.code.replace("instance uniform", "uniform")
+	return s
 
 static func noise_tex() -> Texture2D:
 	if _noise == null:
@@ -21,11 +31,15 @@ static func normal_tex() -> Texture2D:
 static func surf(color: Color, opts := {}) -> ShaderMaterial:
 	if _shader == null:
 		_shader = load("res://shaders/surface.gdshader")
-	var key := str(color) + str(opts)
+	var key := str(color) + str(opts) + ("s" if static_mode else "")
 	if _mat_cache.has(key):
 		return _mat_cache[key]
 	var m := ShaderMaterial.new()
 	m.shader = _shader
+	if static_mode:
+		if _shader_static == null:
+			_shader_static = _strip_instance(_shader)
+		m.shader = _shader_static
 	m.set_shader_parameter("noise_tex", noise_tex())
 	m.set_shader_parameter("normal_tex", normal_tex())
 	m.set_shader_parameter("albedo", color)
@@ -58,12 +72,16 @@ static var _photo_shader: Shader
 static func photo(name: String, tint := Color.WHITE, scale := 0.25, opts := {}) -> ShaderMaterial:
 	if _photo_shader == null:
 		_photo_shader = load("res://shaders/photo.gdshader")
-	var key := "photo" + name + str(tint) + str(scale) + str(opts)
+	var key := "photo" + name + str(tint) + str(scale) + str(opts) + ("s" if static_mode else "")
 	if _mat_cache.has(key):
 		return _mat_cache[key]
 	var base := "res://assets/textures/" + name
 	var m := ShaderMaterial.new()
 	m.shader = _photo_shader
+	if static_mode:
+		if _photo_static == null:
+			_photo_static = _strip_instance(_photo_shader)
+		m.shader = _photo_static
 	m.set_shader_parameter("albedo_tex", load(base + "_diff.jpg"))
 	m.set_shader_parameter("normal_tex", load(base + "_nor.jpg"))
 	m.set_shader_parameter("arm_tex", load(base + "_arm.jpg"))
@@ -154,7 +172,9 @@ static func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, center: Ve
 		c = t
 		n = -n
 	n = n.normalized()
-	for v in [a, b, c]:
+	# Godot's front faces wind clockwise seen from outside, so emit a, c, b: the
+	# outward side is then the visible side and generated normals point outward
+	for v in [a, c, b]:
 		st.set_smooth_group(-1)
 		var uv: Vector2
 		if absf(n.y) > 0.6:

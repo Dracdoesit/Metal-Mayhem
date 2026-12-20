@@ -350,7 +350,10 @@ func special_tip() -> void:
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.custom_minimum_size = Vector2(820, 0)
 	v.add_child(l)
-	v.add_child(UI.label("Press %s to use it.  You start with 1 charge and can hold 2.  It recharges over time, and every kill adds a charge instantly." % _sp_key(), 19, Color(0.6, 1, 0.65), true))
+	var l2 := UI.label("Press %s to use it.  You start with 1 charge and can hold 2.  It recharges over time, and every kill adds a charge instantly." % _sp_key(), 19, Color(0.6, 1, 0.65), true)
+	l2.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l2.custom_minimum_size = Vector2(820, 0)
+	v.add_child(l2)
 	var tw := p.create_tween()
 	tw.tween_interval(9.0)
 	tw.tween_property(p, "modulate:a", 0.0, 0.8)
@@ -474,8 +477,14 @@ func _pause_menu() -> void:
 	var b3 := UI.button("QUIT TO MENU")
 	b3.pressed.connect(func(): quit.emit())
 	v.add_child(b3)
-	var help := UI.label(Controls.TEXT, 16, Color(0.8, 0.8, 0.8))
+	var help := UI.label(Controls.text(), 16, Color(0.8, 0.8, 0.8))
 	v.add_child(help)
+
+## Esc while paused: the match itself is frozen, so the HUD (which keeps running) resumes it.
+func _unhandled_input(e: InputEvent) -> void:
+	if get_tree().paused and e.is_action_pressed("pause") and M and M.state != "end":
+		get_viewport().set_input_as_handled()
+		M._resume()
 
 func is_paused() -> bool:
 	return pause_box.visible
@@ -544,7 +553,14 @@ func tick(dt: float) -> void:
 	elif not M.mission.is_empty():
 		enemies_lbl.text = M.objective_text()
 	else:
-		enemies_lbl.text = ("BOSS" if M.boss and not M.boss.dead else str(left) + (" ENEMY LEFT" if left == 1 else " ENEMIES LEFT"))
+		var here: int = M.enemies_left()
+		var coming: int = left - here
+		if M.boss and not M.boss.dead:
+			enemies_lbl.text = "BOSS"
+		elif coming > 0:
+			enemies_lbl.text = "%d %s  ·  %d INCOMING" % [here, "ENEMY" if here == 1 else "ENEMIES", coming]
+		else:
+			enemies_lbl.text = str(left) + (" ENEMY LEFT" if left == 1 else " ENEMIES LEFT")
 	speed_lbl.text = str(int(absf(p.fwd_speed()) * 3.6)) + " KM/H"
 	arrows.queue_redraw()
 	_missile_warning(dt)

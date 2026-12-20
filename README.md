@@ -21,18 +21,23 @@ Graphics: Settings > Graphics. HIGH suits Apple Silicon (M1 or newer). Use MEDIU
 4. To build your own Mac app: Editor > Manage Export Templates > Download, then Project > Export > macOS > Export Project.
 
 ## Controls
+Every key can be changed in the game under CONTROLS. Defaults:
+
 | Action | Keyboard / mouse | Gamepad |
 |---|---|---|
 | Accelerate / brake, reverse | W / S or arrow keys | A / X (or triggers) |
 | Steer | A / D or arrow keys | Left stick |
 | Handbrake drift | Space | LB |
 | Turbo | Shift | Y or L3 |
-| Machine guns | E, F or left click | RB |
-| Fire selected weapon | Q, Enter or right click | B |
-| Change weapon | Tab, [ ], mouse wheel | D-pad left / right |
+| Fire the selected item (machine gun by default) | Left click, E or Enter | RB |
+| Next item in the backpack | Right click, Q, Tab or mouse wheel | B, D-pad |
+| Use your driver's special | F or middle click | |
+| Quick 180 turn | R | D-pad down |
 | Look back | C or V | R3 |
 | Pause | Esc or P | Start |
 | Mute | M | |
+
+An empty item switches back to the machine gun on its own.
 
 Energy moves (type quickly, uses the purple energy bar): `I I K` freeze blast, `J L J` shield,
 `L L K` rear fire, `J J K` mine drop, `K K` jump.

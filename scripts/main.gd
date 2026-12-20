@@ -55,6 +55,8 @@ func _ready() -> void:
 		Net.my_name = "Guest" + str(randi() % 100)
 		Net.my_car = jp[1] if jp.size() > 1 else "bulwark"
 		print("NET join ", Net.join(jp[0]))
+	elif args.has("carviews"):
+		_car_views(str(args.carviews))
 	elif args.has("menu"):
 		_title()
 		if str(args.menu) == "select":
@@ -949,7 +951,7 @@ func _controls() -> void:
 	v.add_theme_constant_override("separation", 12)
 	p.add_child(v)
 	v.add_child(UI.label("CONTROLS", 56, Color(1, 0.55, 0.12), true, 8))
-	v.add_child(UI.label(Controls.TEXT, 21, Color(0.9, 0.88, 0.85)))
+	v.add_child(UI.label(Controls.text(), 21, Color(0.9, 0.88, 0.85)))
 	v.add_child(UI.label("Pick-ups glow on pads around each arena: missiles, napalm, mines, ricochet bombs,\nhealth wrenches and turbo. Your driver's special recharges over time and on every kill.", 19, Color(0.75, 0.72, 0.68)))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 16)
@@ -1055,6 +1057,8 @@ func _start_match(lvl: String, car: String, foes: Array, boss: String) -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	match_node = MatchScene.new()
+	# main always runs (menus), but the match must stop when the game is paused
+	match_node.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(match_node)
 	match_node.setup(lvl, car, foes, boss)
 	apply_render_scale()
@@ -1479,3 +1483,48 @@ func _online_results() -> void:
 	v.add_child(bl)
 	v.add_child(_back_button(func(): Net.leave(); _title()))
 	bl.grab_focus()
+
+
+## Test hook: render every car from four angles (front, rear, side, top) into png files.
+func _car_views(out_dir: String) -> void:
+	var root := Node3D.new()
+	add_child(root)
+	var we := WorldEnvironment.new()
+	we.environment = Environment.new()
+	we.environment.background_mode = Environment.BG_COLOR
+	we.environment.background_color = Color(0.5, 0.6, 0.7)
+	we.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	we.environment.ambient_light_color = Color(0.6, 0.6, 0.6)
+	root.add_child(we)
+	var sun := DirectionalLight3D.new()
+	sun.rotation = Vector3(-0.9, 0.6, 0)
+	root.add_child(sun)
+	var cam := Camera3D.new()
+	root.add_child(cam)
+	cam.current = true
+	cam.fov = 30.0
+	var keys: Array = Data.DRIVER_KEYS.duplicate()
+	keys.append_array(["dreadnought", "warden"])
+	for k in keys:
+		var d := Data.car_def(k)
+		var b := CarModels.build(d.style, d)
+		root.add_child(b.root)
+		for w in b.wheels:
+			var wm := CarModels.wheel_mesh(w.r, w.w, w.style)
+			wm.position = w.pos
+			if w.pos.x < 0:
+				wm.rotation.y = PI
+			b.root.add_child(wm)
+		var dist: float = 8.5 if not d.get("boss", false) else 16.0
+		var i := 0
+		for ang in [[0.5, 0.25], [2.7, 0.3], [-1.57, 0.05], [3.7, 1.1]]:
+			cam.position = Vector3(sin(ang[0]) * cos(ang[1]), sin(ang[1]), cos(ang[0]) * cos(ang[1])) * dist + Vector3(0, 1, 0)
+			cam.look_at(Vector3(0, 1, 0))
+			for f in 3:
+				await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png(out_dir + "/" + k + "_" + str(i) + ".png")
+			i += 1
+		b.root.queue_free()
+		await get_tree().process_frame
+	get_tree().quit()

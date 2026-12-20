@@ -306,6 +306,9 @@ func _player_input() -> void:
 		return
 	var i := player.inp
 	var playing := state == "play"
+	# an empty item never stays selected: fall back to the machine gun
+	if not player.has_ammo(player.sel):
+		player.sel = "mg"
 	i.throttle = Input.get_action_strength("accelerate") - Input.get_action_strength("brake")
 	i.steer = Input.get_action_strength("steer_left") - Input.get_action_strength("steer_right")
 	i.handbrake = Input.is_action_pressed("handbrake")
@@ -338,6 +341,12 @@ func _unhandled_input(e: InputEvent) -> void:
 		return
 	if get_tree().paused:
 		return
+	# energy moves are typed on I, J, K and L
+	if e is InputEventKey and e.pressed and not e.echo:
+		var ch: String = {KEY_I: "I", KEY_J: "J", KEY_K: "K", KEY_L: "L"}.get((e as InputEventKey).physical_keycode, "")
+		if ch != "":
+			_combo_key(ch)
+			return
 	if e.is_action_pressed("weapon_next"):
 		player.cycle_weapon(1)
 		Sfx.play("click", null, -6.0)
@@ -695,6 +704,8 @@ func use_selected(c: Car) -> void:
 			c.sig.n -= 1
 			signature(c)
 			c.sp_cd = 0.8
+		if c.is_player and c.sig.n < 1:
+			c.sel = "mg"
 		return
 	if c.weapons.get(w, 0) <= 0:
 		c.cycle_weapon(1)
