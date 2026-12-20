@@ -185,6 +185,23 @@ func _special_meter() -> void:
 	sp_bar = UI.bar(Color(1, 0.75, 0.15), 140, 12)
 	h.add_child(sp_bar)
 
+func _edge_arrow(cam: Camera3D, vs: Vector2, ctr: Vector2, wp: Vector3, d: float, col: Color, sz: float, tag: String) -> void:
+	var behind := cam.is_position_behind(wp)
+	var sp := cam.unproject_position(wp)
+	if not behind and sp.x > 40 and sp.x < vs.x - 40 and sp.y > 40 and sp.y < vs.y - 40:
+		arrows.draw_string(UI.title_font(), sp - Vector2(40, 30), tag + str(int(d)) + "m", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, col)
+		return
+	var dir := (sp - ctr) * (-1.0 if behind else 1.0)
+	if dir.length() < 1.0:
+		dir = Vector2(0, 1)
+	dir = dir.normalized()
+	var r := Vector2(vs.x * 0.5 - 70, vs.y * 0.5 - 90)
+	var pos := ctr + dir * (1.0 / sqrt(pow(dir.x / r.x, 2) + pow(dir.y / r.y, 2)))
+	var perp := Vector2(-dir.y, dir.x)
+	var pts := PackedVector2Array([pos + dir * sz, pos - dir * sz * 0.6 + perp * sz * 0.7, pos - dir * sz * 0.25, pos - dir * sz * 0.6 - perp * sz * 0.7])
+	arrows.draw_colored_polygon(pts, col)
+	arrows.draw_string(UI.title_font(), pos - dir * sz * 1.9 - Vector2(40, -6), tag + str(int(d)) + "m", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, col)
+
 ## Arrows at the screen edge for enemies that are close but out of view, and for mission
 ## targets at any distance.
 func _draw_arrows() -> void:
@@ -202,6 +219,10 @@ func _draw_arrows() -> void:
 		if c.marked or c.is_boss or d < 110.0:
 			list.append([d, c])
 	list.sort_custom(func(a, b): return a[0] < b[0])
+	if p.hp < p.max_hp * 0.35:
+		var hp_pad = M.nearest_pad(p.global_position, ["health"])
+		if hp_pad != null:
+			_edge_arrow(cam, vs, ctr, hp_pad.pos + Vector3(0, 1, 0), p.global_position.distance_to(hp_pad.pos), Color(0.3, 1, 0.4, 0.95), 26.0, "REPAIR ")
 	var shown := 0
 	for e in list:
 		var c: Car = e[1]

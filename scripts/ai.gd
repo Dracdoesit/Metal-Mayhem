@@ -22,10 +22,20 @@ var route_pt := Vector3.ZERO
 var route_for := Vector3(INF, 0, 0)
 var route_t := 0.0
 var passive := false     # convoy trucks: drive the streets, never pick fights
+var style := "hunter"    # hunter: all-rounder; brawler: rams and stays close; sniper: keeps its distance and shoots
+var orbit := 1.0
 
 func _init(c: Car) -> void:
 	car = c
 	sp_cd = randf_range(2.0, 4.0)
+	orbit = 1.0 if randf() < 0.5 else -1.0
+	# heavy cars like to ram, light ones like to keep away and shoot
+	if c.def.ram >= 1.5:
+		style = "brawler" if randf() < 0.7 else "hunter"
+	elif c.def.ram <= 0.95:
+		style = "sniper" if randf() < 0.7 else "hunter"
+	else:
+		style = ["hunter", "hunter", "brawler", "sniper"].pick_random()
 	if c.is_boss:
 		c.boss_state = {"fire_t": 3.0, "salvo_t": 6.0, "charge_t": 9.0, "charging": 0.0, "phase": 1, "turret_yaw": 0.0, "summon": 0, "flame_cd": 4.0}
 
@@ -49,6 +59,15 @@ func think(dt: float, M) -> void:
 		var d := p.distance_to(target.global_position)
 		lead = target.linear_velocity * clampf(d / 60.0, 0.0, 0.8)
 		dest = target.global_position + lead
+		if style == "sniper" and d < 34.0 and not M.arena.district:
+			# back off sideways to a firing spot instead of closing in
+			var away := (p - target.global_position)
+			away.y = 0.0
+			dest = target.global_position + (away.normalized().rotated(Vector3.UP, 0.9 * orbit)) * 45.0
+		elif style == "sniper" and d < 26.0:
+			var away2 := (p - target.global_position)
+			away2.y = 0.0
+			dest = p + away2.normalized().rotated(Vector3.UP, 0.6 * orbit) * 25.0
 	elif state == "seek" and pad != null:
 		dest = pad.pos
 	# no shoving matches: after a few seconds stuck nose-to-nose, peel off and come back for another pass
@@ -57,7 +76,7 @@ func think(dt: float, M) -> void:
 			close_t += dt
 		else:
 			close_t = maxf(0.0, close_t - dt * 0.5)
-		if close_t > 1.6 and run_t <= 0.0:
+		if close_t > (3.2 if style == "brawler" else 1.6) and run_t <= 0.0:
 			close_t = 0.0
 			run_t = randf_range(1.6, 2.4)
 			var side := car.global_basis.x * (1.0 if randf() < 0.5 else -1.0)
@@ -132,6 +151,10 @@ func think(dt: float, M) -> void:
 		hand = false
 	if state == "attack" and absf(ang) < 0.3 and (dist > 35.0 or dist < 16.0) and car.boost > 25.0:
 		boost = true
+	if style == "brawler" and state == "attack" and absf(ang) < 0.25 and dist < 45.0 and car.boost > 10.0:
+		boost = true
+	if style == "sniper" and state == "attack" and dist < 30.0:
+		boost = false
 	if state == "seek" and car.hp < car.max_hp * 0.3 and absf(ang) < 0.3 and car.boost > 30.0:
 		boost = true
 	inp.throttle = throttle
@@ -146,7 +169,7 @@ func think(dt: float, M) -> void:
 		var fa := absf(car.forward().signed_angle_to(Vector3(to_t.x, 0, to_t.z), Vector3.UP))
 		var d2 := to_t.length()
 		var los := _los(M, target)
-		if fa < 0.3 + D.aim and d2 < 100.0 and los:
+		if fa < 0.3 + D.aim + (0.1 if style == "sniper" else 0.0) and d2 < (120.0 if style == "sniper" else 100.0) and los:
 			inp.fire = true
 		if sp_cd <= 0.0 and los:
 			var pick := _pick_weapon(d2, fa)
@@ -231,12 +254,20 @@ func _choose(M) -> void:
 	for a in M.ais:
 		if a != self and a.state == "attack" and a.target == M.player and not a.car.dead:
 			on_player += 1
+	# the last few survivors come looking for the player, so a match never ends in a long search
+	var left := 0
+	for a in M.ais:
+		if not a.car.dead and not a.passive:
+			left += 1
+	var endgame: bool = left <= 2 and M.player != null and not M.player.dead
 	for c in M.cars:
 		if c == car or c.dead or c.cloak > 0.0:
 			continue
 		if car.minion and not c.is_player:
 			continue
 		var s := car.global_position.distance_to(c.global_position)
+		if endgame and c.is_player:
+			s *= 0.05
 		if c.is_player:
 			s *= player_bias if on_player < int(Game.diff().gang) or target == c else 4.0
 		if c == car.last_attacker and car.last_dmg_t < 4.0:

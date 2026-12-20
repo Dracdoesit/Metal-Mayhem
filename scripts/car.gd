@@ -43,6 +43,8 @@ var air_t := 0.0
 var flip_t := 0.0
 var prev_vel := Vector3.ZERO
 var boosting := false
+var qturn := 0.0          # yaw left to turn in a quick 180
+var qturn_cd := 0.0
 var drift_t := 0.0
 var _ram_cd := {}
 const SPEED_MUL := 1.1
@@ -345,6 +347,17 @@ func _physics_process(dt: float) -> void:
 		prev_vel = linear_velocity
 		return
 	_tick_status(dt)
+	qturn_cd -= dt
+	if qturn != 0.0:
+		# quick 180: swing the car round and carry its speed into the new heading
+		var stp := signf(qturn) * minf(absf(qturn), PI / 0.32 * dt)
+		qturn -= stp
+		global_basis = Basis(Vector3.UP, stp) * global_basis
+		var hv := Vector3(linear_velocity.x, 0, linear_velocity.z).rotated(Vector3.UP, stp)
+		linear_velocity = Vector3(hv.x, linear_velocity.y, hv.z)
+		angular_velocity = Vector3.ZERO
+		if absf(qturn) < 0.001:
+			qturn = 0.0
 	# keep cars on the road: no rocket launches or helicopter spins, whatever hits them
 	if linear_velocity.y > 9.0:
 		linear_velocity.y = 9.0
@@ -681,8 +694,16 @@ func _on_body_entered(other: Node) -> void:
 		var their_push := maxf(0.0, -other.prev_vel.dot(dir))
 		var dmg_to_other: float = (closing * 0.9 + my_push * 0.8) * def.ram * clampf(mass / other.mass, 0.4, 2.5) * 0.55
 		var dmg_to_me: float = (closing * 0.9 + their_push * 0.8) * other.def.ram * clampf(other.mass / mass, 0.4, 2.5) * 0.55
-		dmg_to_other = minf(dmg_to_other * 0.55, 30.0 if not is_boss else 18.0)
-		dmg_to_me = minf(dmg_to_me * 0.55, 30.0 if not other.is_boss else 18.0)
+		# the car that drives into the other hits hardest; turbo rams hit harder still
+		var my_cap := 30.0 + (25.0 if boosting else 0.0) + (10.0 if my_push > their_push else 0.0)
+		var their_cap := 30.0 + (25.0 if other.boosting else 0.0) + (10.0 if their_push > my_push else 0.0)
+		dmg_to_other = minf(dmg_to_other * (0.75 if boosting else 0.55), my_cap if not is_boss else 18.0)
+		dmg_to_me = minf(dmg_to_me * (0.75 if other.boosting else 0.55), their_cap if not other.is_boss else 18.0)
+		# the one that rams takes less back
+		if my_push > their_push * 1.5:
+			dmg_to_me *= 0.6
+		elif their_push > my_push * 1.5:
+			dmg_to_other *= 0.6
 		if other.is_boss and not is_boss:
 			dmg_to_other *= 0.5
 		other.take_damage(dmg_to_other, self, "ram")
@@ -693,6 +714,10 @@ func _on_body_entered(other: Node) -> void:
 		Sfx.play("crunch", p, clampf(closing / 3.0 - 10.0, -10.0, 4.0))
 		if is_player or other.is_player:
 			M.shake(clampf(closing / 30.0, 0.2, 1.0))
+			var pl: Car = self if is_player else other
+			var dealt := dmg_to_other if is_player else dmg_to_me
+			if dealt >= 22.0 and M.has_method("ram_callout"):
+				M.ram_callout(pl, dealt, pl.boosting)
 	else:
 		var closing := prev_vel.length()
 		if closing > 14.0:

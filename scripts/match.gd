@@ -318,6 +318,11 @@ func _player_input() -> void:
 		hud.special_ready()
 	_sig_last = player.sig.n
 	_look_back = Input.is_action_pressed("look_back")
+	if playing and Input.is_action_just_pressed("quick_turn") and player.qturn == 0.0 and player.qturn_cd <= 0.0 and player.grounded and player.frozen <= 0.0:
+		player.qturn = PI * (1.0 if i.steer >= 0.0 else -1.0)
+		player.qturn_cd = 1.2
+		player.linear_velocity *= 0.7
+		Sfx.play("thump", player.global_position, -4.0, 0.8)
 
 func _unhandled_input(e: InputEvent) -> void:
 	if e.is_action_pressed("pause"):
@@ -1662,6 +1667,11 @@ func hitstop(dur: float) -> void:
 
 func drift_reward(c: Car, t: float) -> void:
 	hud.toast("DRIFT  +TURBO" if t < 2.5 else "MEGA DRIFT  +TURBO")
+
+func ram_callout(pl: Car, dealt: float, turbo: bool) -> void:
+	hud.big("TURBO RAM!" if turbo else "RAM!", 0.7)
+	add_score(int(dealt * (3.0 if turbo else 2.0)), "RAM")
+	st["rams"] = int(st.get("rams", 0)) + 1
 
 func add_score(pts: int, tag := "") -> void:
 	st.score += pts
