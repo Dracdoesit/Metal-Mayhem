@@ -38,6 +38,8 @@ jolt_physics_3d/simulation/allow_sleep=true
 
 [rendering]
 
+limits/global_shader_variables/buffer_size=524288
+
 anti_aliasing/quality/msaa_3d=0
 anti_aliasing/quality/screen_space_aa=1
 lights_and_shadows/directional_shadow/size=2048

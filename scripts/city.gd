@@ -629,6 +629,46 @@ func _streets() -> void:
 			if night and lit < 28:
 				lit += 1
 				_light(p + Vector3(-2, 7.0, -2), Color(1.0, 0.8, 0.55), 2.5, 24.0)
+	# parked cars along the kerbs, mid-block, and traffic lights at some crossings
+	if cfg.get("parked", true):
+		var kerb := ROAD / 2.0 - 1.6
+		for i in xs.size():
+			if i == hw_i:
+				continue
+			for j in zs.size() - 1:
+				var seg := zs[j + 1] - zs[j] - ROAD
+				if seg < 20.0:
+					continue
+				for side in [-1, 1]:
+					if rng.randf() < 0.28:
+						var z0 := zs[j] + ROAD / 2.0 + seg * rng.randf_range(0.3, 0.7)
+						var pr: Prop = A._prop("parked", Vector3(xs[i] + side * kerb, 0, z0))
+						pr.rotation.y = 0.0 if side > 0 else PI
+		for j in zs.size():
+			for i in xs.size() - 1:
+				var seg := xs[i + 1] - xs[i] - ROAD
+				if seg < 20.0:
+					continue
+				for side in [-1, 1]:
+					if rng.randf() < 0.28:
+						var x0 := xs[i] + ROAD / 2.0 + seg * rng.randf_range(0.3, 0.7)
+						var pr: Prop = A._prop("parked", Vector3(x0, 0, zs[j] + side * kerb))
+						pr.rotation.y = PI / 2.0 if side > 0 else -PI / 2.0
+	var tl_post := MK.metal(Color(0.15, 0.15, 0.16), 0.5)
+	var tl_cols := [Color(1, 0.1, 0.05), Color(1, 0.7, 0.05), Color(0.1, 1, 0.35)]
+	for i in xs.size():
+		for j in zs.size():
+			if (i + j) % 2 == 0 or rng.randf() > 0.7:
+				continue
+			var p := Vector3(xs[i] - ROAD / 2.0 - 1.2, 0, zs[j] - ROAD / 2.0 - 1.2)
+			if absf(p.x) > S - 4.0 or absf(p.z) > S - 4.0:
+				continue
+			_deco(MK.cyl(0.12, 0.14, 4.6, 8), tl_post, p + Vector3(0, 2.3, 0), Vector3.ZERO, true)
+			_deco(MK.box(Vector3(0.45, 1.3, 0.4)), tl_post, p + Vector3(0, 4.6, 0))
+			var on := rng.randi() % 3
+			for k in 3:
+				var lc: Color = tl_cols[k]
+				_deco(MK.sphere(0.13, 8), MK.glow(lc, 5.0) if k == on else MK.paint(lc.darkened(0.8)), p + Vector3(0, 5.0 - k * 0.38, 0.21))
 	# pickups at about half the crossings, props by the kerbs
 	var pool := ["homing", "homing", "fire", "fire", "napalm", "mines", "ricochet", "power", "health", "health", "turbo", "freeze", "shield"]
 	var kinds: Array = cfg.get("props", ["barrel"])

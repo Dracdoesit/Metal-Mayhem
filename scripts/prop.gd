@@ -63,6 +63,40 @@ func setup(k: String, theme: Dictionary) -> void:
 			if theme.get("ground", "") == "snow":
 				MK.add(visual, MK.box(Vector3(6.1, 0.15, 2.6)), MK.surf(Color(0.92, 0.95, 1.0), {"roughness": 0.8, "grime": 0.0}), Vector3(0.3, 5.47, 0.1))
 			_shape_box(Vector3(6.2, 5.4, 2.7), Vector3(0.15, 2.7, 0.05))
+		"parked":
+			# an ordinary parked car or van: blocks lanes, crumples and burns when shot up
+			hp = 55.0
+			explosive = true
+			var van := randf() < 0.3
+			var pc: Color = [Color(0.75, 0.75, 0.78), Color(0.1, 0.1, 0.12), Color(0.55, 0.08, 0.06), Color(0.12, 0.22, 0.45), Color(0.85, 0.85, 0.82), Color(0.3, 0.32, 0.3), Color(0.6, 0.5, 0.25)].pick_random()
+			var paint := MK.surf(pc, {"metallic": 0.55, "roughness": 0.3, "grime": 0.25, "clearcoat": 0.6})
+			var glass := StandardMaterial3D.new()
+			glass.albedo_color = Color(0.08, 0.1, 0.12)
+			glass.roughness = 0.05
+			glass.metallic = 0.8
+			var L := 5.0 if van else 4.4
+			var W := 1.9 if van else 1.8
+			MK.bb(visual, Vector3(W, 0.75, L), paint, Vector3(0, 0.65, 0), Vector3.ZERO, 0.12)
+			if van:
+				MK.bb(visual, Vector3(W - 0.04, 1.2, L * 0.75), paint, Vector3(0, 1.6, -L * 0.1), Vector3.ZERO, 0.1)
+				MK.add(visual, MK.box(Vector3(W - 0.1, 0.6, 0.05)), glass, Vector3(0, 1.7, L * 0.27 + 0.02))
+				MK.add(visual, MK.box(Vector3(W + 0.04, 0.5, 1.0)), glass, Vector3(0, 1.75, L * 0.18))
+			else:
+				MK.bb(visual, Vector3(W - 0.2, 0.6, L * 0.5), glass, Vector3(0, 1.28, -L * 0.05), Vector3.ZERO, 0.15)
+				MK.bb(visual, Vector3(W - 0.18, 0.08, L * 0.42), paint, Vector3(0, 1.6, -L * 0.05), Vector3.ZERO, 0.04)
+			# one tyre cylinder per axle and one light strip per end: few draw calls per car
+			var tyre := MK.paint(Color(0.05, 0.05, 0.05))
+			for sz in [-1, 1]:
+				MK.add(visual, MK.cyl(0.36, 0.36, W + 0.08, 12), tyre, Vector3(0, 0.36, sz * L * 0.32), Vector3(0, 0, PI / 2))
+			MK.add(visual, MK.box(Vector3(W * 0.8, 0.12, 0.04)), MK.glow(Color(1, 0.95, 0.8), 1.2), Vector3(0, 0.8, L * 0.5 + 0.01))
+			MK.add(visual, MK.box(Vector3(W * 0.8, 0.12, 0.04)), MK.glow(Color(0.8, 0.05, 0.03), 1.5), Vector3(0, 0.85, -L * 0.5 - 0.01))
+			_shape_box(Vector3(W, 1.9 if van else 1.6, L), Vector3(0, 0.95 if van else 0.8, 0))
+			# only the body casts a shadow: keeps a street full of cars cheap to draw
+			var first := true
+			for mi in visual.find_children("*", "MeshInstance3D", true, false):
+				if not first:
+					(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				first = false
 		"kiosk":
 			hp = 30.0
 			drop = "weapon"
