@@ -193,6 +193,8 @@ func ground_height(x: float, z: float) -> float:
 
 # ---------------------------------------------------------------- lighting
 
+var compat := RenderingServer.get_current_rendering_method() == "gl_compatibility"
+
 func _environment() -> void:
 	var we := WorldEnvironment.new()
 	env = Environment.new()
@@ -218,6 +220,10 @@ func _environment() -> void:
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
 	env.tonemap_exposure = theme.exposure * 1.25
 	env.tonemap_white = 6.0
+	if compat:
+		# the Compatibility renderer (web, phones) lights in low dynamic range: tone it down
+		env.tonemap_exposure *= float(OS.get_environment("MM_CEXP")) if OS.get_environment("MM_CEXP") != "" else 0.55
+		env.ambient_light_energy = 0.9
 	env.glow_enabled = true
 	env.glow_intensity = 0.9
 	env.glow_strength = 1.0

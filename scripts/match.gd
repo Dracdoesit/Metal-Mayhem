@@ -23,6 +23,7 @@ var state_t := 0.0
 var match_time := 0.0
 var bullets: Array = []
 var bullet_pool: Array[MeshInstance3D] = []
+var touch: TouchControls
 var charges: Array = []
 var mines: Array = []
 var fires: Array = []
@@ -118,6 +119,14 @@ func setup(lvl: String, player_key: String, foe_keys: Array, boss_key := "") -> 
 	_cam_pos = player.global_position + Vector3(0, 30, -40)
 	hud = HUD.new()
 	add_child(hud)
+	if TouchControls.wanted():
+		TouchControls.strip_mouse_bindings()
+		var tl := CanvasLayer.new()
+		tl.layer = 5
+		tl.process_mode = Node.PROCESS_MODE_ALWAYS
+		add_child(tl)
+		touch = TouchControls.new()
+		tl.add_child(touch)
 	hud.bind(self)
 	hud.resume.connect(_resume)
 	hud.restart.connect(func(): _unpause(); restart_requested.emit())
