@@ -55,6 +55,10 @@ var _respawn_t := -1.0
 var st := {"kills": 0, "best_streak": 0, "doubles": 0, "dmg": 0.0, "missiles": 0, "specials": 0, "pickups": 0, "score": 0, "lives_lost": 0}
 var mult := 1.0
 var _sig_last := 1
+## Mission mode: the mission's definition, the clock and the objective cars.
+var mission := {}
+var m_time := 0.0
+var marked: Array[Car] = []
 
 func setup(lvl: String, player_key: String, foe_keys: Array, boss_key := "") -> void:
 	current = self
@@ -93,8 +97,10 @@ func setup(lvl: String, player_key: String, foe_keys: Array, boss_key := "") -> 
 		var oi: int = order[idx]
 		idx += 1
 		_spawn(k, false, sp[oi], D.hp, arena.spawn_heads[oi])
+	if Game.mode == "mission":
+		_mission_setup(player_key, D)
 	# district arenas: extra waves roll in from the streets as the field thins out
-	if arena.district and boss_key == "":
+	elif arena.district and boss_key == "":
 		var waves := 2 if foe_keys.size() <= 5 else 3
 		for i in waves:
 			reinforce.append(3)
@@ -242,6 +248,8 @@ func _physics_process(dt: float) -> void:
 	_update_fires(dt)
 	_update_pickups()
 	streak_t -= dt
+	if not mission.is_empty():
+		_mission_tick(dt)
 	if streak_t <= 0.0 and mult > 1.0:
 		mult = 1.0
 	combo_t -= dt
@@ -1340,6 +1348,135 @@ func _reinforcements(dt: float) -> void:
 		fx.flash(pos + Vector3(0, 3, 0), Color(1, 0.6, 0.2), 8.0, 20.0)
 	hud.rebuild_targets()
 
+# ---------------------------------------------------------------- missions
+func _mission_setup(player_key: String, D: Dictionary) -> void:
+	mission = Game.mission
+	m_time = float(mission.time)
+	st.mreward = int(mission.reward)
+	var mod: String = mission.get("mod", "")
+	if mod == "glass":
+		player.max_hp *= 0.6
+		player.hp = player.max_hp
+	elif mod == "arsenal":
+		for w in ["homing", "fire", "power"]:
+			player.weapons[w] = 5
+	match mission.type:
+		"wreck":
+			var have := enemies_left()
+			while have < int(mission.goal) + 1:
+				reinforce.append(3)
+				have += 3
+		"hunt":
+			var t := _spawn(mission.target, false, _far_point(90.0), D.hp * 2.6)
+			_mark(t, "TARGET")
+		"convoy":
+			for k in mission.trucks:
+				var t := _spawn(k, false, _far_point(70.0), D.hp * 1.7)
+				t.ai.passive = true
+				t.spd_up = 0.8
+				_mark(t, "CONVOY")
+		"survive":
+			pass
+	if mod == "double":
+		for i in int(ceil(mission.foes * 0.5)):
+			_spawn(Data.DRIVER_KEYS.pick_random(), false, _far_point(80.0), D.hp)
+
+## A street point at least `min_d` from the player.
+func _far_point(min_d: float) -> Vector3:
+	if arena.district:
+		for i in 40:
+			var q: Vector3 = arena.random_nav_point()
+			if q.distance_to(player.global_position) > min_d:
+				q.y = arena.ground_height(q.x, q.z) + 1.5
+				return q
+	var sp: Array = arena.spawn_points
+	return sp[randi() % sp.size()]
+
+## Tag an objective car: a tall red beam and a name tag that show through walls.
+func _mark(c: Car, tag: String) -> void:
+	c.marked = true
+	marked.append(c)
+	var l := Label3D.new()
+	l.text = tag
+	l.font = UI.title_font()
+	l.font_size = 72
+	l.outline_size = 16
+	l.modulate = Color(1, 0.25, 0.15)
+	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	l.no_depth_test = true
+	l.fixed_size = true
+	l.pixel_size = 0.0009
+	l.position = Vector3(0, 4.5, 0)
+	c.add_child(l)
+	var beam := MK.add(c, MK.cyl(0.5, 0.5, 40.0, 8), MK.additive(Color(1, 0.2, 0.1), 1.4, FX.tex_soft()), Vector3(0, 20, 0), Vector3.ZERO, Vector3.ONE, false)
+	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+func marked_left() -> int:
+	var n := 0
+	for c in marked:
+		if is_instance_valid(c) and not c.dead:
+			n += 1
+	return n
+
+## The line under the map name while a mission runs.
+func objective_text() -> String:
+	var t := Missions.clock(maxf(m_time, 0.0))
+	match mission.type:
+		"wreck":
+			return "WRECKED %d / %d   %s" % [mini(st.kills, mission.goal), mission.goal, t]
+		"hunt":
+			return "TARGET: %s   %s" % ["DOWN" if marked_left() == 0 else "ACTIVE", t]
+		"convoy":
+			return "CONVOY LEFT: %d   %s" % [marked_left(), t]
+		"survive":
+			return "SURVIVE   %s" % t
+		"boss":
+			return "DEFEAT THE BOSS   %s" % t
+	return t
+
+func _mission_tick(dt: float) -> void:
+	if state != "play":
+		return
+	m_time -= dt
+	# survive and wreck missions keep the field full
+	if mission.type == "survive" and enemies_left() < int(mission.foes) and wave_t < 0.0 and reinforce.is_empty():
+		reinforce.append(mini(3, int(mission.foes) - enemies_left() + 1))
+		wave_t = 2.0
+	if mission.type == "wreck" and reinforce.is_empty() and enemies_left() <= 2 and st.kills < int(mission.goal):
+		reinforce.append(3)
+	if m_time <= 10.0 and m_time + dt > 10.0:
+		hud.big("10 SECONDS!", 1.2)
+
+func _mission_check() -> bool:
+	var won := false
+	match mission.type:
+		"wreck":
+			won = st.kills >= int(mission.goal)
+		"hunt", "convoy":
+			won = marked_left() == 0
+		"survive":
+			won = m_time <= 0.0 and not player.dead
+		"boss":
+			won = boss != null and boss.dead
+	if won:
+		var third := false
+		match mission.type:
+			"survive":
+				third = st.kills >= int(mission.k3)
+			"boss":
+				third = match_time <= mission.time * 0.6
+			_:
+				third = m_time >= mission.time / 3.0
+		st.mstars = 1 + (1 if st.lives_lost == 0 else 0) + (1 if third else 0)
+		_end("win")
+		return true
+	if m_time <= 0.0:
+		st.mstars = 0
+		hud.big("TIME'S UP", 2.5)
+		_end("lose")
+		return true
+	return false
+
 func _check_end() -> void:
 	if player.dead and lives > 0:
 		if _respawn_t < 0.0:
@@ -1353,6 +1490,8 @@ func _check_end() -> void:
 		return
 	if player.dead:
 		_end("lose")
+	elif not mission.is_empty():
+		_mission_check()
 	elif enemies_left() == 0 and reinforce.is_empty() and wave_t < 0.0:
 		_end("win")
 
@@ -1361,7 +1500,9 @@ func _end(r: String) -> void:
 	state_t = 0.0
 	result = r
 	Engine.time_scale = 0.4
-	if r == "win":
+	if not mission.is_empty():
+		hud.big("MISSION COMPLETE" if r == "win" else ("TIME'S UP" if m_time <= 0.0 else "MISSION FAILED"), 3.0)
+	elif r == "win":
 		hud.big("VICTORY" if boss == null else "BOSS DESTROYED", 3.0)
 	else:
 		hud.big("WRECKED", 3.0)

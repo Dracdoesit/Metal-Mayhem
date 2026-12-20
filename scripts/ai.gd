@@ -21,6 +21,7 @@ var run_pt := Vector3.ZERO
 var route_pt := Vector3.ZERO
 var route_for := Vector3(INF, 0, 0)
 var route_t := 0.0
+var passive := false     # convoy trucks: drive the streets, never pick fights
 
 func _init(c: Car) -> void:
 	car = c
@@ -200,6 +201,13 @@ func _sig_ready(d: float, fa: float) -> bool:
 	return false
 
 func _choose(M) -> void:
+	if passive:
+		state = "patrol"
+		target = null
+		if wander == Vector3.ZERO or car.global_position.distance_to(wander) < 15.0:
+			wander = M.arena.random_nav_point() if M.arena.district else Vector3(randf_range(-80, 80), 0, randf_range(-80, 80))
+		goal = wander
+		return
 	# survival first
 	if car.hp < car.max_hp * 0.35:
 		var hp_pad = M.nearest_pad(car.global_position, ["health"])

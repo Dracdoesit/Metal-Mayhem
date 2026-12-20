@@ -12,6 +12,7 @@ var stage := 0
 var lives := 3
 var battle_level := "downtown"
 var battle_foes := 5
+var mission := {}
 
 # ---------------------------------------------------------------- progression
 ## Everything the player earns: coins, XP and level, stars per map, garage upgrades, owned
@@ -120,6 +121,8 @@ func claim_daily_bonus() -> int:
 static func stars_for(win: bool, st: Dictionary) -> int:
 	if not win:
 		return 0
+	if st.has("mstars"):
+		return int(st.mstars)
 	var s := 1
 	if st.get("lives_lost", 0) == 0:
 		s += 1
@@ -142,7 +145,10 @@ func record_match(level_key: String, win: bool, st: Dictionary) -> Dictionary:
 	if out.stars > out.old_stars:
 		profile.stars[level_key] = out.stars
 	var star_bonus: int = maxi(0, out.stars - out.old_stars) * 100
-	out.coins = int(score / 10) + star_bonus
+	out.mission_bonus = 0
+	if win and out.old_stars == 0 and st.has("mreward"):
+		out.mission_bonus = int(st.mreward)
+	out.coins = int(score / 10) + star_bonus + out.mission_bonus
 	out.star_bonus = star_bonus
 	profile.coins += out.coins
 	profile.matches += 1

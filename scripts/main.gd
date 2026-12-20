@@ -31,10 +31,17 @@ func _ready() -> void:
 		var boss := parts[2] if parts.size() > 2 else ""
 		Game.start_battle(car, lvl, 5)
 		_start_match(lvl, car, [] if boss != "" else _pick_foes(5, car), boss)
+	elif args.has("mission"):
+		var mp: PackedStringArray = str(args.mission).split(":")
+		Game.mission = Missions.by_id(mp[0]) if mp[0] != "weekly" else Missions.weekly()[0]
+		Game.driver = mp[1] if mp.size() > 1 else "hornet"
+		_start_mission()
 	elif args.has("menu"):
 		_title()
 		if str(args.menu) == "select":
 			_select("tour")
+		elif str(args.menu) == "missions":
+			_missions()
 		elif str(args.menu) == "garage":
 			_garage()
 		elif str(args.menu) == "results":
@@ -273,6 +280,9 @@ func _title() -> void:
 	var b1 := UI.button("TOURNAMENT", 28)
 	b1.pressed.connect(func(): Sfx.play("select"); _select("tour"))
 	v.add_child(b1)
+	var bm := UI.button("MISSIONS", 28)
+	bm.pressed.connect(func(): Sfx.play("select"); _missions())
+	v.add_child(bm)
 	var b2 := UI.button("BATTLE", 28)
 	b2.pressed.connect(func(): Sfx.play("select"); _select("battle"))
 	v.add_child(b2)
@@ -436,6 +446,107 @@ func _garage() -> void:
 	v.add_child(back)
 	(first if first else back).grab_focus()
 
+# ---------------------------------------------------------------- missions
+var m_sel := 0          # index into the campaign list, or 100+ for the weekly missions
+
+func _mission_at(i: int) -> Dictionary:
+	return Missions.weekly()[i - 100] if i >= 100 else Missions.LIST[i]
+
+func _missions() -> void:
+	_ensure_showroom()
+	_clear()
+	_profile_strip()
+	var head := UI.label("MISSIONS", 56, Color(1, 0.55, 0.12), true, 8)
+	head.position = Vector2(60, 30)
+	screen.add_child(head)
+	# campaign list
+	var p := UI.panel(Color(0.04, 0.03, 0.03, 0.88))
+	p.position = Vector2(60, 110)
+	screen.add_child(p)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 6)
+	p.add_child(grid)
+	var focus: Button = null
+	for i in Missions.LIST.size():
+		var m: Dictionary = Missions.LIST[i]
+		var open := Missions.unlocked(i)
+		var ns := Missions.stars(m.id)
+		var b := UI.button(("%d. %s\n%s  ·  %s" % [i + 1, m.name, Missions.TYPE_NAME[m.type], "★".repeat(ns) + "☆".repeat(3 - ns)]) if open else ("%d. LOCKED\nclear mission %d first" % [i + 1, i]), 18)
+		b.custom_minimum_size = Vector2(330, 62)
+		b.disabled = not open
+		if i == m_sel:
+			b.add_theme_stylebox_override("normal", UI.panel_style(Color(0.5, 0.15, 0.03, 0.95), Color(1, 0.7, 0.2), 3))
+			focus = b
+		b.pressed.connect(func(): m_sel = i; Sfx.play("click"); _missions())
+		grid.add_child(b)
+	# weekly
+	var wp := UI.panel(Color(0.08, 0.03, 0.1, 0.9), Color(0.9, 0.5, 1.0))
+	wp.anchor_left = 1.0
+	wp.anchor_right = 1.0
+	wp.offset_left = -470
+	wp.offset_right = -30
+	wp.offset_top = 150
+	screen.add_child(wp)
+	var wv := VBoxContainer.new()
+	wv.add_theme_constant_override("separation", 6)
+	wp.add_child(wv)
+	wv.add_child(UI.label("THIS WEEK'S SPECIALS", 26, Color(0.9, 0.6, 1.0), true, 4))
+	var wk := Missions.weekly()
+	for i in wk.size():
+		var m: Dictionary = wk[i]
+		var ns := Missions.stars(m.id)
+		var b := UI.button("%s\n%s  ·  %s  ·  +%d ●" % [m.name, Data.LEVELS[m.level].name, "★".repeat(ns) + "☆".repeat(3 - ns), m.reward], 17)
+		b.custom_minimum_size = Vector2(420, 60)
+		if m_sel == 100 + i:
+			b.add_theme_stylebox_override("normal", UI.panel_style(Color(0.35, 0.1, 0.45, 0.95), Color(0.9, 0.5, 1.0), 3))
+			focus = b
+		b.pressed.connect(func(): m_sel = 100 + i; Sfx.play("click"); _missions())
+		wv.add_child(b)
+	wv.add_child(UI.label("New specials every Monday.", 15, Color(0.65, 0.6, 0.7)))
+	# details of the selected mission
+	var m: Dictionary = _mission_at(m_sel)
+	var dp := UI.panel(Color(0.04, 0.03, 0.03, 0.92))
+	dp.anchor_left = 1.0
+	dp.anchor_right = 1.0
+	dp.offset_left = -700
+	dp.offset_right = -30
+	dp.offset_top = 380
+	screen.add_child(dp)
+	var dv := VBoxContainer.new()
+	dv.add_theme_constant_override("separation", 6)
+	dp.add_child(dv)
+	dv.add_child(UI.label(m.name, 34, Color(1, 0.75, 0.3), true, 5))
+	dv.add_child(UI.label(Data.LEVELS[m.level].name + "   ·   " + Missions.TYPE_NAME[m.type], 20, Color(0.85, 0.8, 0.75), true))
+	var br := UI.label(m.brief, 19, Color(0.92, 0.9, 0.88))
+	br.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	br.custom_minimum_size = Vector2(640, 0)
+	dv.add_child(br)
+	dv.add_child(UI.label("OBJECTIVE: " + Missions.objective(m), 21, Color(0.6, 1, 0.65), true))
+	dv.add_child(UI.label(Missions.star_text(m), 17, Color(1, 0.85, 0.4), true))
+	dv.add_child(UI.label("First clear: +%d coins" % m.reward + ("   (cleared)" if Missions.stars(m.id) > 0 else ""), 19, Color(1, 0.85, 0.2), true))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	dv.add_child(row)
+	row.add_child(_back_button(_title))
+	var go := UI.button("START  ▶", 30)
+	go.custom_minimum_size = Vector2(260, 0)
+	go.pressed.connect(func():
+		Sfx.play("select")
+		Game.mission = m
+		_select("mission"))
+	row.add_child(go)
+	go.grab_focus()
+
+func _start_mission() -> void:
+	var m: Dictionary = Game.mission
+	Game.mode = "mission"
+	var foes: Array = [] if m.type == "boss" else _pick_foes(int(m.foes), Game.driver)
+	if m.type == "hunt":
+		foes.erase(m.target)
+	_start_match(m.level, Game.driver, foes, m.get("boss", ""))
+
 func _back_button(cb: Callable) -> Button:
 	var b := UI.button("BACK", 26)
 	b.custom_minimum_size = Vector2(200, 0)
@@ -449,7 +560,7 @@ func _select(mode: String) -> void:
 	var key: String = Data.DRIVER_KEYS[sel_idx]
 	var d: Dictionary = Data.DRIVERS[key]
 	showroom.show_car(key)
-	var head := UI.label("CHOOSE YOUR DRIVER" if mode == "tour" else "BATTLE: CHOOSE YOUR CAR", 44, Color(1, 0.55, 0.12), true, 8)
+	var head := UI.label({"tour": "CHOOSE YOUR DRIVER", "mission": "MISSION: CHOOSE YOUR CAR"}.get(mode, "BATTLE: CHOOSE YOUR CAR"), 44, Color(1, 0.55, 0.12), true, 8)
 	head.position = Vector2(60, 40)
 	screen.add_child(head)
 	# info panel
@@ -527,7 +638,7 @@ func _select(mode: String) -> void:
 	bar2.offset_right = -60
 	bar2.add_theme_constant_override("separation", 12)
 	screen.add_child(bar2)
-	bar2.add_child(_back_button(_title))
+	bar2.add_child(_back_button(_missions if mode == "mission" else _title))
 	if Game.owns(key):
 		confirm = UI.button("SELECT  ▶", 30)
 		confirm.pressed.connect(_confirm_driver)
@@ -639,6 +750,9 @@ func _confirm_driver() -> void:
 	if Game.mode == "tour":
 		Game.start_tournament(key)
 		_stage_intro()
+	elif Game.mode == "mission":
+		Game.driver = key
+		_start_mission()
 	else:
 		Game.driver = key
 		_battle_setup()
@@ -932,12 +1046,30 @@ func _on_match_finished(result: String, stats: Dictionary) -> void:
 	var st := UI.label("KILLS: %d      BEST STREAK: %d      TIME: %d:%02d      DAMAGE: %d" % [stats.kills, stats.best_streak, int(stats.time) / 60, int(stats.time) % 60, int(stats.dmg)], 26, Color(0.9, 0.88, 0.85), true)
 	st.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(st)
-	_results_rewards(v, Game.record_match(_last_setup[0], win, stats), win)
+	if Game.mode == "mission":
+		head.text = "MISSION COMPLETE" if win else "MISSION FAILED"
+		head.add_theme_font_size_override("font_size", 90)
+	_results_rewards(v, Game.record_match(("m:" + Game.mission.id) if Game.mode == "mission" else _last_setup[0], win, stats), win)
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 14)
 	v.add_child(row)
-	if Game.mode == "tour":
+	if Game.mode == "mission":
+		var mi := Missions.index_of(Game.mission.id)
+		if win and mi >= 0 and mi + 1 < Missions.LIST.size():
+			var nb := UI.button("NEXT MISSION  ▶", 30)
+			nb.pressed.connect(func(): m_sel = mi + 1; _missions())
+			row.add_child(nb)
+			nb.grab_focus()
+		var rb := UI.button("RETRY", 30)
+		rb.pressed.connect(_start_mission)
+		row.add_child(rb)
+		var mb := UI.button("MISSIONS", 30)
+		mb.pressed.connect(_missions)
+		row.add_child(mb)
+		if row.get_child_count() == 2:
+			rb.grab_focus()
+	elif Game.mode == "tour":
 		if win:
 			Game.stage += 1
 			if Game.stage >= Data.TOURNAMENT.size():

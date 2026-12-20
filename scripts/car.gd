@@ -82,7 +82,8 @@ var skid_snd: AudioStreamPlayer3D
 var head_lights: Array[SpotLight3D] = []
 var _engine_n := 1
 var _base_grip := 3.5
-var spd_up := 1.0        # garage engine upgrade (player only)
+var spd_up := 1.0
+var marked := false      # mission objective car (hunt target, convoy truck)        # garage engine upgrade (player only)
 
 func setup(k: String, player: bool, hp_mul := 1.0) -> void:
 	key = k

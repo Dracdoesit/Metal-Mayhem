@@ -372,7 +372,10 @@ func tick(dt: float) -> void:
 			c.state = k == w
 			c.cell.add_theme_stylebox_override("panel", c.on if c.state else c.off)
 	var left := M.enemies_remaining()
-	enemies_lbl.text = ("BOSS" if M.boss and not M.boss.dead else str(left) + (" ENEMY LEFT" if left == 1 else " ENEMIES LEFT"))
+	if not M.mission.is_empty():
+		enemies_lbl.text = M.objective_text()
+	else:
+		enemies_lbl.text = ("BOSS" if M.boss and not M.boss.dead else str(left) + (" ENEMY LEFT" if left == 1 else " ENEMIES LEFT"))
 	speed_lbl.text = str(int(absf(p.fwd_speed()) * 3.6)) + " KM/H"
 	var per: float = 16.0 * Game.special_mul()
 	sp_lbl.text = "%s  [%s]   %s" % [p.def.get("sp", "SPECIAL"), _sp_key(), ("READY x%d" % p.sig.n) if p.sig.n > 0 else "CHARGING"]
