@@ -22,6 +22,7 @@ var secret_found := false
 var _nav_edges: Array = []
 var _storm_t := 4.0
 var _time := 0.0
+var follow: Array = []        # {node, y}: effects that stay around the camera (blowing snow, dust)
 
 func build(level_key: String) -> void:
 	MK.static_mode = true
@@ -39,6 +40,7 @@ func _build(level_key: String) -> void:
 		district = City.new()
 		district.build(self, S, level_key, L.city)
 		_weather()
+		ArenaLook.decorate(self, level_key, district)
 		spawn_points = district.spawns
 		spawn_heads = district.spawn_heads
 		S_in = 0.0
@@ -829,6 +831,8 @@ func tick(dt: float, cam_pos: Vector3) -> void:
 			secret_found = true
 			MatchScene.current.hud.big("SECRET FOUND", 2.0)
 			Sfx.play("pickup", null, 0.0, 0.8)
+	for f in follow:
+		f.node.global_position = Vector3(cam_pos.x, f.y, cam_pos.z)
 	if weather:
 		weather.global_position = Vector3(cam_pos.x, 25.0 if theme.weather != "embers" else 8.0, cam_pos.z)
 	for p in pads:

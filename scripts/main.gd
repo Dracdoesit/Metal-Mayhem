@@ -20,6 +20,14 @@ func _ready() -> void:
 			args[a.substr(2, a.find("=") - 2)] = a.substr(a.find("=") + 1)
 		elif a.begins_with("--"):
 			args[a.substr(2)] = true
+	# first run of v15: choose the preset this GPU can hold at 60 fps (measured on an M2:
+	# Low 720p holds 60, Medium 1080p about 30, High 1440p about 20)
+	if not Game.settings.get("gfx_picked", false):
+		var gpu := RenderingServer.get_video_adapter_name()
+		var base_apple := gpu.begins_with("Apple M") and not (gpu.contains("Pro") or gpu.contains("Max") or gpu.contains("Ultra"))
+		Game.settings.gfx = "low" if base_apple else "medium"
+		Game.settings.gfx_picked = true
+		print("GFX auto-picked ", Game.settings.gfx, " for ", gpu)
 	if args.has("gfx"):
 		Game.settings.gfx = args.gfx
 	if args.has("fixed-resolution"):

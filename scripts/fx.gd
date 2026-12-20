@@ -293,6 +293,72 @@ static func pmat(kind: String) -> ParticleProcessMaterial:
 			m.scale_min = 0.08
 			m.scale_max = 0.16
 			m.color_ramp = gradient([Color(1, 1, 1, 0.9), Color(1, 1, 1, 0.9)])
+		"steam":
+			m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+			m.emission_sphere_radius = 0.6
+			m.direction = Vector3.UP
+			m.spread = 12.0
+			m.initial_velocity_min = 2.0
+			m.initial_velocity_max = 3.5
+			m.gravity = Vector3(0.4, 0.6, 0)
+			m.scale_min = 1.6
+			m.scale_max = 2.6
+			m.scale_curve = curve([Vector2(0, 0.4), Vector2(1, 2.2)])
+			m.color_ramp = gradient([Color(0.8, 0.82, 0.9, 0.0), Color(0.8, 0.82, 0.9, 0.22), Color(0.8, 0.82, 0.9, 0.0)], [0.0, 0.2, 1.0])
+			m.angle_min = -180.0
+			m.angle_max = 180.0
+		"chimney_smoke":
+			m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+			m.emission_sphere_radius = 1.0
+			m.direction = Vector3.UP
+			m.spread = 8.0
+			m.initial_velocity_min = 3.0
+			m.initial_velocity_max = 5.0
+			m.gravity = Vector3(1.6, 0.3, 0.4)
+			m.scale_min = 3.0
+			m.scale_max = 5.0
+			m.scale_curve = curve([Vector2(0, 0.5), Vector2(1, 3.0)])
+			m.color_ramp = gradient([Color(0.3, 0.28, 0.26, 0.0), Color(0.28, 0.26, 0.24, 0.5), Color(0.35, 0.33, 0.32, 0.0)], [0.0, 0.1, 1.0])
+			m.angle_min = -180.0
+			m.angle_max = 180.0
+		"spark_fountain":
+			m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+			m.emission_sphere_radius = 0.2
+			m.direction = Vector3(1, 0.4, 0)
+			m.spread = 25.0
+			m.initial_velocity_min = 5.0
+			m.initial_velocity_max = 10.0
+			m.gravity = Vector3(0, -14, 0)
+			m.scale_min = 0.1
+			m.scale_max = 0.22
+			m.color_ramp = gradient([Color(5, 3.5, 1.4, 1), Color(3, 1.2, 0.2, 1), Color(1, 0.2, 0.0, 0)])
+			m.particle_flag_align_y = true
+		"wind_dust":
+			m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+			m.emission_box_extents = Vector3(60, 3, 60)
+			m.direction = Vector3(1, 0.05, 0.3)
+			m.spread = 8.0
+			m.initial_velocity_min = 14.0
+			m.initial_velocity_max = 22.0
+			m.gravity = Vector3(0, 0, 0)
+			m.scale_min = 4.0
+			m.scale_max = 9.0
+			m.color_ramp = gradient([Color(0.85, 0.66, 0.45, 0.0), Color(0.85, 0.66, 0.45, 0.16), Color(0.85, 0.66, 0.45, 0.0)], [0.0, 0.3, 1.0])
+			m.angle_min = -180.0
+			m.angle_max = 180.0
+		"wind_snow":
+			m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+			m.emission_box_extents = Vector3(50, 1.5, 50)
+			m.direction = Vector3(1, 0.1, 0.4)
+			m.spread = 10.0
+			m.initial_velocity_min = 9.0
+			m.initial_velocity_max = 15.0
+			m.gravity = Vector3(0, -0.3, 0)
+			m.scale_min = 2.0
+			m.scale_max = 4.5
+			m.color_ramp = gradient([Color(0.95, 0.97, 1.0, 0.0), Color(0.95, 0.97, 1.0, 0.22), Color(0.95, 0.97, 1.0, 0.0)], [0.0, 0.3, 1.0])
+			m.angle_min = -180.0
+			m.angle_max = 180.0
 		"weather_rain":
 			m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
 			m.emission_box_extents = Vector3(60, 2, 60)
