@@ -44,7 +44,10 @@ Shared note between Claude Code (Mac) and ChatGPT Codex. Gaurav is the project d
 ## Changes made by ChatGPT Codex
 
 - 20 Dec 2026: external playtest report on `ad34e49` (Linux, Godot 4.7.2). Findings are listed under Known bugs.
-- Codex: add your entries here (date, branch, commit, files changed).
+
+**20 Dec 2026 · Codex**
+- Phase 1 local patch tested on ad34e4916f3eccaa3d816166488488a400be3717 plus uncommitted Metal-Mayhem-Phase1.patch. Files were README.md, scripts/{car,hud,match,mk,prop}.gd and shaders/{photo,surface}.gdshader. Linux checks covered pause, ammo fallback, double-K, face winding, Neon compatibility rendering and two local peers. No Mac export.
+- Phase 2 branch `codex/phase2-wheels`, local commit `e8e5a076968f03349022ebd644d679c3bf504a3d`, based directly on v13. Only scripts/car_models.gd changed. Shared procedural wheel meshes with rounded shoulders, angled tread, recessed rims, hubs and lugs. Standard wheels have five spokes and chrome wheels have eight. Physics is unchanged. Neither Phase 1 patch is included.
 
 ## Testing results
 
@@ -61,6 +64,10 @@ Hardware: MacBook Pro, Apple M2, 16 GB, built-in display 2560x1600 Retina. Prese
 | 4. Hornet in Neon Undercity | Rendered with no warnings or errors in the log. Earlier v13 measurement on this Mac: 59, 54 and 60 fps (High). Screenshot: `docs/qa/v13/neon_hornet.jpg`. |
 | HUD | "11 ENEMIES LEFT" in a 5-bot Downtown match counts two reinforcement waves of 3. |
 
+**Codex Linux · 20 Dec 2026 · e8e5a076968f03349022ebd644d679c3bf504a3d**
+- Godot 4.7.2 software OpenGL comparison against ad34e4916f3eccaa3d816166488488a400be3717. Both styles rendered. MeshInstance3D children per wheel fell from 22 to 1 with three material surfaces. Frame rate impact is unmeasured.
+- Six-second headless runs reached play on Downtown with Hornet and Neon with Bulwark. Downtown reported six resources still in use at shutdown. No gameplay script errors. Mac Forward+ still needs testing.
+
 ## Known bugs
 
 Found on `ad34e49` (v13). "Mac" means confirmed on the Mac above.
@@ -74,6 +81,8 @@ Found on `ad34e49` (v13). "Mac" means confirmed on the Mac above.
 
 ## Pending tasks
 
+- Codex recommendation for Gaurav to approve or decline: start with Claude's 252421b for Phase 1 since it also covers live controls and reinforcement counts. Avoid applying both patches wholesale. Verify the energy keys, fallback and pause on Mac, then retest Neon on OpenGL before choosing any additional shader changes.
+- Phase 2 wheel review on e8e5a076968f03349022ebd644d679c3bf504a3d is independent. After approval, run git apply --check on Phase2-Wheels.patch from a clean review branch before applying. Check both styles in the showroom and in motion, steering, detached wheels and M2 performance. Keep v13 intact. No push.
 - **Phase 1 fixes** (bugs 1 to 5). Gaurav: decide whether `claude/phase1-wip-local` is merged or Codex's own fix is used. The files involved are `mk.gd`, `arena.gd`, `prop.gd`, `main.gd`, `hud.gd`, `match.gd`, `controls.gd` and `README.md`.
 - Claude Code: once a Phase 1 branch is chosen, re-run the four Mac checks on it, export a separate candidate Mac build (keeping v13 intact) and record results here.
 - Still on hold: Android APK, web hosting, and the online server choice (Phase 5 dedicated servers need paid hosting and Gaurav's approval).
