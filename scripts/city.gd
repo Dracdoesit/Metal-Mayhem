@@ -145,7 +145,15 @@ func _mat(kind: String, col := Color.BLACK) -> Material:
 				return m
 			m = MK.surf(col, {"roughness": 0.75, "panel": 3.5, "grime": 0.35, "variation": 0.35, "world": true, "tex_scale": 0.09, "normal_strength": 0.5, "edge_wear": 0.2})
 		"window":
-			if night:
+			if cfg.get("pane_windows", true):
+				var wm := ShaderMaterial.new()
+				wm.shader = load("res://shaders/window.gdshader")
+				wm.set_shader_parameter("night", night)
+				wm.set_shader_parameter("glass", cfg.get("glass", Color(0.16, 0.24, 0.32)))
+				if night:
+					wm.set_shader_parameter("lit_b", Color(1, 0.35, 0.8) if rng.randf() < 0.4 else Color(0.6, 0.85, 1.0))
+				m = wm
+			elif night:
 				m = MK.glow([Color(1.0, 0.78, 0.45), Color(0.6, 0.85, 1.0), Color(1, 0.3, 0.8)][rng.randi_range(0, 2)], 2.8)
 			else:
 				var g := StandardMaterial3D.new()
@@ -247,7 +255,7 @@ func _windows(c: Vector3, w: float, d: float, h: float) -> void:
 	var night: bool = cfg.get("night", false)
 	var floors := int(h / 3.6)
 	for f in range(1, floors):
-		if night and rng.randf() < 0.35:
+		if night and rng.randf() < 0.15:
 			continue
 		var y := c.y + f * 3.6
 		for s in [-1, 1]:
@@ -629,6 +637,28 @@ func _streets() -> void:
 			if night and lit < 28:
 				lit += 1
 				_light(p + Vector3(-2, 7.0, -2), Color(1.0, 0.8, 0.55), 2.5, 24.0)
+	# rain puddles in the lanes: they mirror cars, lights and signs
+	var pud_n: int = cfg.get("puddles", 0)
+	if pud_n > 0:
+		var psh: Shader = load("res://shaders/puddle.gdshader")
+		var pmats := []
+		for k in 4:
+			var pm := ShaderMaterial.new()
+			pm.shader = psh
+			pm.set_shader_parameter("noise_tex", MK.noise_tex())
+			pm.set_shader_parameter("seed", k * 0.37)
+			pmats.append(pm)
+		for k in pud_n:
+			var horiz := rng.randf() < 0.5
+			var p: Vector3
+			if horiz:
+				p = Vector3(rng.randf_range(-S * 0.85, S * 0.85), 0.035, zs[rng.randi_range(0, zs.size() - 1)] + rng.randf_range(-ROAD * 0.35, ROAD * 0.35))
+			else:
+				p = Vector3(xs[rng.randi_range(0, xs.size() - 1)] + rng.randf_range(-ROAD * 0.35, ROAD * 0.35), 0.035, rng.randf_range(-S * 0.85, S * 0.85))
+			var pq := PlaneMesh.new()
+			var sz := rng.randf_range(3.0, 7.0)
+			pq.size = Vector2(sz, sz * rng.randf_range(0.6, 1.4))
+			_deco(pq, pmats[k % 4], p, Vector3(0, rng.randf() * TAU, 0))
 	# parked cars along the kerbs, mid-block, and traffic lights at some crossings
 	if cfg.get("parked", true):
 		var kerb := ROAD / 2.0 - 1.6

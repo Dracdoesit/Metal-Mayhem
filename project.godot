@@ -27,7 +27,7 @@ window/size/mode=2
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 window/vsync/vsync_mode=1
-window/dpi/allow_hidpi=false
+window/dpi/allow_hidpi=true
 
 [physics]
 

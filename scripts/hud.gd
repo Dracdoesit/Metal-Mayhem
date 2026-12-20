@@ -62,6 +62,8 @@ func bind(m: MatchScene) -> void:
 	M = m
 	root = UI.full(Control.new())
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if OS.has_environment("MM_NOHUD"):
+		visible = false
 	add_child(root)
 	# damage vignette
 	vignette = ColorRect.new()

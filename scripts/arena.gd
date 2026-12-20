@@ -290,6 +290,11 @@ func _apply_quality() -> void:
 	env.volumetric_fog_ambient_inject = 0.1
 	env.sdfgi_enabled = false
 	RenderingServer.directional_shadow_atlas_set_size(4096 if q == "high" else 2048, true)
+	if OS.has_environment("MM_NOGLOW"):
+		env.glow_enabled = false
+		env.adjustment_enabled = false
+	if OS.has_environment("MM_NOFOG"):
+		env.volumetric_fog_enabled = false
 	RenderingServer.environment_set_ssao_quality(RenderingServer.ENV_SSAO_QUALITY_LOW, true, 0.5, 2, 50, 300)
 
 func _flood_tower(p: Vector3) -> void:

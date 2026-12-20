@@ -83,7 +83,14 @@ func _ready() -> void:
 ## screen costs the same as a 1080p one. The HUD still draws at full resolution.
 func apply_render_scale() -> void:
 	var vp := get_viewport()
-	var win_h := float(DisplayServer.window_get_size().y)
+	# menus draw at the screen's full (Retina) sharpness; matches draw at 1600x900 and
+	# scale up, which keeps fights at 60 fps
+	var win := get_window()
+	if match_node == null:
+		win.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+	else:
+		win.content_scale_mode = Window.CONTENT_SCALE_MODE_VIEWPORT
+	var win_h := float(DisplayServer.window_get_size().y) if match_node == null else vp.get_visible_rect().size.y
 	var target: float = {"low": 540.0, "medium": 720.0, "high": 900.0}.get(Game.settings.gfx, 900.0)
 	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR
 	var sc := clampf(target / maxf(win_h, 1.0), 0.4, 1.0)
@@ -92,6 +99,12 @@ func apply_render_scale() -> void:
 	vp.fsr_sharpness = 0.4
 	vp.msaa_3d = Viewport.MSAA_DISABLED
 	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+	if match_node == null:
+		# menus: the showroom is a small scene, so draw it at full screen resolution
+		# with proper edge smoothing
+		vp.scaling_3d_scale = 1.0
+		vp.msaa_3d = Viewport.MSAA_4X if Game.settings.gfx != "low" else Viewport.MSAA_2X
+		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 	if OS.has_environment("MM_NOAA"):
 		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 	if OS.has_environment("MM_SCALE"):
@@ -121,7 +134,7 @@ func _dynamic_resolution(dt: float) -> void:
 	_dyn_t = 0.25
 	var sc := vp.scaling_3d_scale
 	if _dyn_avg > 15.0:
-		sc = maxf(0.6, sc - 0.06)
+		sc = maxf(_dyn_max * 0.6, sc - 0.06)
 	elif _dyn_avg < 12.5:
 		sc = minf(_dyn_max, sc + 0.03)
 	if not is_equal_approx(sc, vp.scaling_3d_scale):
@@ -279,6 +292,7 @@ func _ensure_showroom() -> void:
 	if showroom == null:
 		showroom = Showroom.new()
 		add_child(showroom)
+		apply_render_scale()
 	showroom.cam.current = true
 	Sfx.play_music("music_menu")
 
@@ -1043,6 +1057,7 @@ func _start_match(lvl: String, car: String, foes: Array, boss: String) -> void:
 	match_node = MatchScene.new()
 	add_child(match_node)
 	match_node.setup(lvl, car, foes, boss)
+	apply_render_scale()
 	match_node.finished.connect(_on_match_finished)
 	match_node.quit_requested.connect(_quit_match)
 	match_node.restart_requested.connect(func():
@@ -1056,6 +1071,7 @@ func _free_match() -> void:
 	if match_node:
 		match_node.queue_free()
 		match_node = null
+	apply_render_scale()
 	Engine.time_scale = 1.0
 	get_tree().paused = false
 
@@ -1427,6 +1443,7 @@ func _start_online(lvl: String, roster: Dictionary, spawns: Dictionary) -> void:
 	match_node = MatchScene.new()
 	add_child(match_node)
 	match_node.setup_online(lvl, roster, spawns)
+	apply_render_scale()
 	match_node.finished.connect(func(_r, _s): _online_results())
 	match_node.quit_requested.connect(func(): _free_match(); Net.leave(); _online())
 	match_node.restart_requested.connect(func(): pass)
