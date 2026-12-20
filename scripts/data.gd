@@ -81,8 +81,12 @@ const WEAPONS := {
 	"napalm": {"name": "NAPALM", "ammo": 3, "color": Color("ff8a20")},
 	"mines": {"name": "PROXIMITY MINES", "ammo": 3, "color": Color("ff2040")},
 	"ricochet": {"name": "RICOCHET BOMBS", "ammo": 3, "color": Color("40ff90")},
+	"freeze": {"name": "FREEZE BLAST", "ammo": 2, "color": Color("80e0ff")},
+	"shield": {"name": "SHIELD", "ammo": 1, "color": Color("40c0ff")},
 }
-const WEAPON_ORDER := ["special", "homing", "fire", "power", "napalm", "mines", "ricochet"]
+## Backpack order: right click cycles through it. The machine gun never runs out.
+const WEAPON_ORDER := ["mg", "special", "homing", "fire", "power", "napalm", "mines", "ricochet", "freeze", "shield"]
+const BACKPACK_MAX := 20
 
 # projectile tuning (speeds in m/s)
 const PROJ := {
@@ -182,11 +186,11 @@ const LEVELS := {
 }
 const ARENA_ORDER := ["scrapyard", "harbor", "neon", "foundry", "furnace", "throne"]
 const TOURNAMENT := [
-	{"level": "scrapyard", "foes": 4},
-	{"level": "harbor", "foes": 5},
+	{"level": "scrapyard", "foes": 5},
+	{"level": "harbor", "foes": 6},
 	{"level": "furnace", "boss": "dreadnought", "foes": 0},
-	{"level": "neon", "foes": 5},
-	{"level": "foundry", "foes": 5},
+	{"level": "neon", "foes": 6},
+	{"level": "foundry", "foes": 7},
 	{"level": "throne", "boss": "warden", "foes": 0},
 ]
 
@@ -195,19 +199,24 @@ func car_def(key: String) -> Dictionary:
 		return DRIVERS[key]
 	return BOSSES[key]
 
-## Arena layouts are authored large; this squeezes them so fights happen fast.
-const ARENA_SCALE := 0.72
+## Non-boss arenas: the authored layout is the central coliseum, and a district of streets,
+## rooftops and buildings surrounds it out to DISTRICT_SCALE times its half-size.
+const DISTRICT_SCALE := 1.75
 var _lvl_cache := {}
 
 func level(key: String) -> Dictionary:
 	if _lvl_cache.has(key):
 		return _lvl_cache[key]
 	var L: Dictionary = LEVELS[key].duplicate(true)
-	var k := ARENA_SCALE if not L.get("boss", false) else 0.92
+	var k := 1.0 if not L.get("boss", false) else 0.92
 	if L.get("boss", false):
 		# open floor so the bosses never wedge on the centre deck
 		L.plateaus = []
 	L.S = L.S * k
+	if not L.get("boss", false):
+		# the authored layout is the central coliseum; a city district rings it out to S
+		L.S_in = L.S
+		L.S = roundf(L.S * DISTRICT_SCALE)
 	for p in L.plateaus:
 		p.x *= k
 		p.z *= k

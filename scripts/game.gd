@@ -3,7 +3,7 @@ extends Node
 
 const SAVE_PATH := "user://metal_mayhem.save"
 
-var settings := {"diff": "normal", "gfx": "high", "music": 0.7, "sfx": 0.9, "muted": false}
+var settings := {"diff": "normal", "gfx": "medium", "music": 0.7, "sfx": 0.9, "muted": false}
 var unlocked_endings: Array = []
 # tournament run
 var mode := "tour"      # "tour" or "battle"
@@ -26,14 +26,9 @@ func _setup_input() -> void:
 		"steer_right": [KEY_D, KEY_RIGHT, "a:+0"],
 		"handbrake": [KEY_SPACE, "b:" + str(JOY_BUTTON_LEFT_SHOULDER)],
 		"turbo": [KEY_SHIFT, "b:" + str(JOY_BUTTON_LEFT_STICK), "b:" + str(JOY_BUTTON_Y)],
-		"fire_gun": [KEY_E, KEY_F, "m:1", "b:" + str(JOY_BUTTON_RIGHT_SHOULDER)],
-		"fire_special": [KEY_Q, KEY_ENTER, KEY_KP_ENTER, "m:2", "b:" + str(JOY_BUTTON_B)],
-		"weapon_next": [KEY_TAB, KEY_BRACKETRIGHT, "m:5", "b:" + str(JOY_BUTTON_DPAD_RIGHT)],
-		"weapon_prev": [KEY_BRACKETLEFT, "m:4", "b:" + str(JOY_BUTTON_DPAD_LEFT)],
-		"combo_i": [KEY_I, "b:" + str(JOY_BUTTON_DPAD_UP)],
-		"combo_j": [KEY_J],
-		"combo_k": [KEY_K, "b:" + str(JOY_BUTTON_DPAD_DOWN)],
-		"combo_l": [KEY_L],
+		"fire_gun": ["m:1", KEY_E, KEY_ENTER, "b:" + str(JOY_BUTTON_RIGHT_SHOULDER)],
+		"weapon_next": ["m:2", KEY_Q, KEY_TAB, "m:5", "b:" + str(JOY_BUTTON_B), "b:" + str(JOY_BUTTON_DPAD_RIGHT)],
+		"weapon_prev": ["m:4", "b:" + str(JOY_BUTTON_DPAD_LEFT)],
 		"look_back": [KEY_C, KEY_V, "b:" + str(JOY_BUTTON_RIGHT_STICK)],
 		"pause": [KEY_ESCAPE, KEY_P, "b:" + str(JOY_BUTTON_START)],
 		"mute": [KEY_M],

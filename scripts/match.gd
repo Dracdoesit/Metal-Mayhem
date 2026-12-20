@@ -44,13 +44,18 @@ var _was_air := 0.0
 var _roll := 0.0
 var speed_lines: GPUParticles3D
 var muzzle_light: OmniLight3D
+var reinforce: Array = []      # sizes of the reinforcement waves still to come
+var wave_t := -1.0
+var _model_cache: Array = []
+var lives := 2               # extra lives: a wrecked player respawns while any remain
+var _respawn_t := -1.0
 
 func setup(lvl: String, player_key: String, foe_keys: Array, boss_key := "") -> void:
 	current = self
 	level_key = lvl
 	level = Data.level(lvl)
 	fx = FX.new()
-	fx.quality_high = Game.settings.gfx != "low"
+	fx.quality_high = Game.settings.gfx == "high"
 	add_child(fx)
 	arena = Arena.new()
 	add_child(arena)
@@ -82,6 +87,11 @@ func setup(lvl: String, player_key: String, foe_keys: Array, boss_key := "") -> 
 		var oi: int = order[idx]
 		idx += 1
 		_spawn(k, false, sp[oi], D.hp, arena.spawn_heads[oi])
+	# district arenas: extra waves roll in from the streets as the field thins out
+	if arena.district and boss_key == "":
+		var waves := 2 if foe_keys.size() <= 5 else 3
+		for i in waves:
+			reinforce.append(3)
 	if boss_key != "":
 		var bi: int = (order[0] + n / 2) % n
 		boss = _spawn(boss_key, false, sp[bi] * 0.85, D.boss, arena.spawn_heads[bi])
@@ -117,6 +127,33 @@ func setup(lvl: String, player_key: String, foe_keys: Array, boss_key := "") -> 
 	if boss_key != "":
 		hud.show_boss(boss)
 	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
+	get_tree().create_timer(0.4, false).timeout.connect(_prewarm)
+
+## Draw every effect and projectile once, hidden under the ground in front of the
+## camera, while the intro plays. Their shaders compile now instead of mid-fight.
+func _prewarm() -> void:
+	if player == null or not is_instance_valid(player):
+		return
+	var p := player.global_position + player.forward() * 14.0 + Vector3(0, -30, 0)
+	fx.explosion(p, 1.4)
+	fx.sparks(p, 8)
+	fx.puff(p)
+	fx.bolt(p, p + Vector3(4, 0, 0))
+	for k in ["homing", "fire", "power", "napalm", "ricochet", "ice", "drone", "shell", "hell", "bossmis"]:
+		if not Data.PROJ.has(k):
+			continue
+		var pr := launch(player, k, p, Vector3.DOWN, null)
+		get_tree().create_timer(0.3, false).timeout.connect(func(): if is_instance_valid(pr): pr.queue_free())
+	for e in [FX.trail(), FX.damage_smoke(), FX.flames(), FX.flamethrower(), FX.boost_flame(), FX.dust()]:
+		e.emitting = true
+		add_child(e)
+		e.global_position = p
+		get_tree().create_timer(0.5, false).timeout.connect(e.queue_free)
+	make_fire(p, 3.0, 0.5, player)
+	# keep every car body loaded so reinforcements appear without a hitch
+	for f in DirAccess.get_files_at(CarModels.MODEL_DIR):
+		if f.ends_with(".glb") or f.ends_with(".glb.remap"):
+			_model_cache.append(load(CarModels.MODEL_DIR + f.trim_suffix(".remap")))
 
 func _spawn(k: String, is_player: bool, pos: Vector3, hp_mul: float, head = null) -> Car:
 	var c := Car.new()
@@ -188,6 +225,7 @@ func _physics_process(dt: float) -> void:
 	if combo_t <= 0.0:
 		combo_buf = ""
 	if state == "play":
+		_reinforcements(dt)
 		_check_end()
 
 func _player_input() -> void:
@@ -199,8 +237,10 @@ func _player_input() -> void:
 	i.steer = Input.get_action_strength("steer_left") - Input.get_action_strength("steer_right")
 	i.handbrake = Input.is_action_pressed("handbrake")
 	i.boost = Input.is_action_pressed("turbo")
-	i.fire = playing and Input.is_action_pressed("fire_gun")
-	i.special = playing and Input.is_action_just_pressed("fire_special")
+	# one fire button: it fires whatever is selected in the backpack
+	var held := Input.is_action_pressed("fire_gun")
+	i.fire = playing and held and player.sel == "mg"
+	i.special = playing and Input.is_action_just_pressed("fire_gun") and player.sel != "mg"
 	_look_back = Input.is_action_pressed("look_back")
 
 func _unhandled_input(e: InputEvent) -> void:
@@ -219,9 +259,6 @@ func _unhandled_input(e: InputEvent) -> void:
 		Sfx.play("click", null, -6.0)
 	elif e.is_action_pressed("mute"):
 		Sfx.toggle_mute()
-	for k in ["i", "j", "k", "l"]:
-		if e.is_action_pressed("combo_" + k):
-			_combo_key(k.to_upper())
 
 func _toggle_pause() -> void:
 	if get_tree().paused:
@@ -474,6 +511,8 @@ func nearest_enemy(c: Car, rng := 9999.0) -> Car:
 
 func use_selected(c: Car) -> void:
 	var w := c.sel
+	if w == "mg":
+		return
 	if w == "special":
 		if c.sig.n >= 1:
 			c.sig.n -= 1
@@ -506,8 +545,16 @@ func use_selected(c: Car) -> void:
 			Sfx.play("clink", top)
 		"mines":
 			drop_mine(c)
+		"freeze":
+			combo(c, "freeze", false)
+			c.sp_cd = 0.6
+		"shield":
+			combo(c, "shield", false)
+			c.shield = 6.0
 	if c.weapons[w] <= 0:
-		c.cycle_weapon(1)
+		c.sel = "mg" if c.is_player else c.sel
+		if not c.is_player:
+			c.cycle_weapon(1)
 	if c.is_player:
 		hud.weapon_fired(w)
 
@@ -519,7 +566,7 @@ func launch(c: Car, kind: String, pos: Vector3, dir: Vector3, tgt: Car, mode := 
 
 func drop_mine(c: Car) -> void:
 	var f := c.forward()
-	var pos = c.global_position - f * (c.build.root.get_child(0).mesh.get_aabb().size.z * 0.5 + 2.5)
+	var pos = c.global_position - f * (c.body_len * 0.5 + 2.5)
 	pos.y = arena.ground_height(pos.x, pos.z) + 0.05
 	var n := Node3D.new()
 	add_child(n)
@@ -931,21 +978,19 @@ func _give(c: Car, type: String) -> bool:
 				if c.is_player:
 					hud.toast("ARMOR REPAIRED")
 		"turbo":
-			if c.boost < 99.0 or c.energy < 99.0:
+			if c.boost < 99.0:
 				c.boost = 100.0
 				c.energy = 100.0
 				took = true
 				if c.is_player:
-					hud.toast("TURBO + ENERGY")
+					hud.toast("TURBO REFILLED")
 		_:
 			var w: Dictionary = Data.WEAPONS[type]
-			if c.weapons[type] < 9:
-				c.weapons[type] = mini(c.weapons[type] + w.ammo, 9)
+			if c.weapons[type] < Data.BACKPACK_MAX:
+				c.weapons[type] = mini(c.weapons[type] + w.ammo, Data.BACKPACK_MAX)
 				took = true
 				if c.is_player:
-					hud.toast(w.name)
-					if c.sel == "special" and c.sig.n < 1:
-						c.sel = type
+					hud.toast(w.name.to_lower().capitalize() + " loaded  (" + str(c.weapons[type]) + ")")
 	if took:
 		Sfx.play("pickup", c.global_position, 0.0 if c.is_player else -8.0)
 		fx.flash(c.center(), Color(0.6, 1.0, 0.6), 4.0, 10.0)
@@ -1039,10 +1084,54 @@ func enemies_left() -> int:
 			n += 1
 	return n
 
+## Enemies still to beat, counting the waves not yet on the field.
+func enemies_remaining() -> int:
+	var n := enemies_left()
+	for w in reinforce:
+		n += w
+	return n
+
+func _reinforcements(dt: float) -> void:
+	if reinforce.is_empty():
+		return
+	if wave_t < 0.0:
+		if enemies_left() <= 2:
+			wave_t = 3.0
+			hud.big("REINFORCEMENTS INBOUND", 2.0)
+			Sfx.play("horn", null, 0.0, 0.9)
+		return
+	wave_t -= dt
+	if wave_t > 0.0:
+		return
+	wave_t = -1.0
+	var n: int = reinforce.pop_front()
+	var pool := Data.DRIVER_KEYS.duplicate()
+	pool.erase(player.key)
+	pool.shuffle()
+	# enter from the district streets, away from the player
+	var pts: Array = arena.district.nav.filter(func(q): return q.distance_to(player.global_position) > 90.0 and (absf(q.x) > arena.S_in + 5.0 or absf(q.z) > arena.S_in + 5.0))
+	pts.shuffle()
+	var D: Dictionary = Game.diff()
+	for i in n:
+		var pos: Vector3 = pts[i % pts.size()] if pts.size() > 0 else Vector3(0, 0, arena.S * 0.8)
+		var c := _spawn(pool[i % pool.size()], false, pos, D.hp)
+		fx.flash(pos + Vector3(0, 3, 0), Color(1, 0.6, 0.2), 8.0, 20.0)
+	hud.rebuild_targets()
+
 func _check_end() -> void:
+	if player.dead and lives > 0:
+		if _respawn_t < 0.0:
+			_respawn_t = 3.0
+			hud.big("WRECKED  ·  %d %s LEFT" % [lives, "LIFE" if lives == 1 else "LIVES"], 2.5)
+		_respawn_t -= get_physics_process_delta_time()
+		if _respawn_t <= 0.0:
+			_respawn_t = -1.0
+			lives -= 1
+			_respawn_player()
+		return
 	if player.dead:
 		_end("lose")
-	elif enemies_left() == 0:
+	elif enemies_left() == 0 and reinforce.is_empty() and wave_t < 0.0:
 		_end("win")
 
 func _end(r: String) -> void:
@@ -1055,6 +1144,34 @@ func _end(r: String) -> void:
 	else:
 		hud.big("WRECKED", 3.0)
 
+
+## Bring the player back in a fresh car at the spawn point furthest from every enemy.
+## The backpack carries over.
+func _respawn_player() -> void:
+	var old := player
+	var best: Vector3 = arena.spawn_points[0]
+	var best_h: float = arena.spawn_heads[0]
+	var best_d := -1.0
+	for i in arena.spawn_points.size():
+		var sp: Vector3 = arena.spawn_points[i]
+		var dmin := 1e9
+		for c in cars:
+			if not c.dead and c != old:
+				dmin = minf(dmin, c.global_position.distance_to(sp))
+		if dmin > best_d:
+			best_d = dmin
+			best = sp
+			best_h = arena.spawn_heads[i]
+	player = _spawn(old.key, true, best, 1.25, best_h)
+	player.weapons = old.weapons.duplicate()
+	player.sig.n = old.sig.n
+	player.shield = 3.0
+	muzzle_light.reparent(player, false)
+	muzzle_light.position = Vector3(0, 1.5, 3.0)
+	_cam_yaw = player.heading()
+	fx.flash(player.center(), Color(0.4, 0.8, 1.0), 8.0, 16.0)
+	Sfx.play("pickup", player.global_position, 0.0, 0.7)
+	hud.rebuild_targets()
 
 func hitstop(dur: float) -> void:
 	if state != "play":

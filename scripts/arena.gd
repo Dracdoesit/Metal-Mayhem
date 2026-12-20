@@ -16,12 +16,17 @@ var weather: GPUParticles3D
 var spawn_points: Array[Vector3] = []
 var spawn_heads: Array[float] = []
 var flood_lights: Array[SpotLight3D] = []
+var district: District
+var S_in := 110.0             # half-size of the central coliseum (equals S on boss arenas)
+var secret_found := false
+var _nav_edges: Array = []
 var _storm_t := 4.0
 var _time := 0.0
 
 func build(level_key: String) -> void:
 	L = Data.level(level_key)
 	S = L.S
+	S_in = L.get("S_in", S)
 	theme = L.theme
 	_environment()
 	_ground()
@@ -58,6 +63,9 @@ func build(level_key: String) -> void:
 		for b in L.balls:
 			_wrecking_ball(b)
 	_weather()
+	if L.has("S_in"):
+		district = District.new()
+		district.build(self, S_in, S, level_key)
 	# spawn ring: keep only points with clear space around them and a clear run ahead
 	var obstacles: Array = []
 	for p in L.pillars:
@@ -74,7 +82,7 @@ func build(level_key: String) -> void:
 	for ring in [0.62, 0.48, 0.75]:
 		for i in 24:
 			var a := TAU * i / 24.0 + 0.13
-			cands.append(Vector2(sin(a), cos(a)) * S * ring)
+			cands.append(Vector2(sin(a), cos(a)) * S_in * ring)
 	for c in cands:
 		var ok := true
 		for o in obstacles:
@@ -108,8 +116,64 @@ func build(level_key: String) -> void:
 	if spawn_points.size() < 8:
 		for i in 8:
 			var a := TAU * i / 8.0
-			spawn_points.append(Vector3(sin(a), 0, cos(a)) * S * 0.6)
+			spawn_points.append(Vector3(sin(a), 0, cos(a)) * S_in * 0.6)
 			spawn_heads.append(a + PI)
+	_batch_statics()
+	if OS.has_environment("MM_NOLIGHTS"):
+		for o in find_children("*", "OmniLight3D", true, false):
+			o.queue_free()
+	if OS.has_environment("MM_NOGLOW"):
+		env.glow_enabled = false
+		env.adjustment_enabled = false
+	if OS.has_environment("MM_NOFOG"):
+		env.fog_enabled = false
+		env.volumetric_fog_enabled = false
+
+## Merge every static, script-free mesh in the arena into one mesh per material and
+## 64 m grid cell. Cuts thousands of draw calls to a few hundred; collision is untouched.
+func _batch_statics() -> void:
+	var groups := {}
+	var stack: Array[Node] = get_children()
+	var inv := global_transform.affine_inverse()
+	while stack.size() > 0:
+		var nd: Node = stack.pop_back()
+		if nd.get_script() != null or nd.has_meta("dyn"):
+			continue
+		var cls := nd.get_class()
+		if cls == "Node3D" or cls == "StaticBody3D":
+			stack.append_array(nd.get_children())
+			continue
+		if cls != "MeshInstance3D":
+			continue
+		var mi := nd as MeshInstance3D
+		if mi.mesh == null or not mi.visible or mi.get_child_count() > 0 or mi.transparency > 0.0:
+			continue
+		var xf := inv * mi.global_transform
+		var cell := Vector2i(floori(xf.origin.x / 64.0), floori(xf.origin.z / 64.0))
+		for si in mi.mesh.get_surface_count():
+			var mat: Material = mi.material_override
+			if mat == null:
+				mat = mi.get_surface_override_material(si)
+			if mat == null:
+				mat = mi.mesh.surface_get_material(si)
+			if mat == null or (mat is BaseMaterial3D and (mat as BaseMaterial3D).transparency != BaseMaterial3D.TRANSPARENCY_DISABLED):
+				continue
+			var key := "%d|%d|%d|%d" % [mat.get_instance_id(), mi.cast_shadow, cell.x, cell.y]
+			if not groups.has(key):
+				groups[key] = {"mat": mat, "shadow": mi.cast_shadow, "parts": []}
+			groups[key].parts.append([mi.mesh, si, xf])
+		if mi.mesh.get_surface_count() > 0:
+			mi.queue_free()
+	for key in groups:
+		var g: Dictionary = groups[key]
+		var st := SurfaceTool.new()
+		for part in g.parts:
+			st.append_from(part[0], part[1], part[2])
+		var out := MeshInstance3D.new()
+		out.mesh = st.commit()
+		out.material_override = g.mat
+		out.cast_shadow = g.shadow
+		add_child(out)
 
 func ground_height(x: float, z: float) -> float:
 	var q := PhysicsRayQueryParameters3D.create(Vector3(x, 40, z), Vector3(x, -5, z), 1)
@@ -132,7 +196,8 @@ func _environment() -> void:
 	sky_mat.set_shader_parameter("clouds", theme.clouds)
 	sky_mat.set_shader_parameter("noise_tex", MK.noise_tex())
 	sky.sky_material = sky_mat
-	sky.radiance_size = Sky.RADIANCE_SIZE_256
+	sky.radiance_size = Sky.RADIANCE_SIZE_128
+	sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_color = theme.ambient
@@ -172,8 +237,8 @@ func _environment() -> void:
 	var r: Vector3 = theme.sun_rot
 	sun.rotation_degrees = r
 	sun.shadow_enabled = true
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	sun.directional_shadow_max_distance = 170.0
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_max_distance = 120.0
 	sun.shadow_blur = 1.5
 	sun.shadow_bias = 0.04
 	sun.light_volumetric_fog_energy = 0.6
@@ -185,15 +250,13 @@ func _environment() -> void:
 
 func _apply_quality() -> void:
 	var q: String = Game.settings.gfx
-	env.ssao_enabled = q != "low"
+	env.ssao_enabled = q == "high"
 	env.ssao_radius = 1.5
 	env.ssao_intensity = 2.2
 	env.ssao_power = 1.6
-	env.ssil_enabled = q == "high"
-	env.ssil_intensity = 0.8
-	env.ssr_enabled = q == "high" and (theme.neon or theme.ground == "marble" or theme.ground == "snow")
-	env.ssr_max_steps = 48
-	env.volumetric_fog_enabled = q != "low"
+	env.ssil_enabled = false
+	env.ssr_enabled = false
+	env.volumetric_fog_enabled = q == "high"
 	env.volumetric_fog_density = 0.005 if q == "high" else 0.0035
 	env.volumetric_fog_albedo = theme.fog.lightened(0.4)
 	env.volumetric_fog_emission = theme.fog * 0.02
@@ -203,7 +266,8 @@ func _apply_quality() -> void:
 	env.volumetric_fog_sky_affect = 0.0
 	env.volumetric_fog_ambient_inject = 0.1
 	env.sdfgi_enabled = false
-	RenderingServer.directional_shadow_atlas_set_size(4096 if q == "high" else 2048, true)
+	RenderingServer.directional_shadow_atlas_set_size(2048, true)
+	RenderingServer.environment_set_ssao_quality(RenderingServer.ENV_SSAO_QUALITY_LOW, true, 0.5, 2, 50, 300)
 
 func _flood_tower(p: Vector3) -> void:
 	var t := Node3D.new()
@@ -269,11 +333,12 @@ func _ground() -> void:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# painted arena markings
 	var lm := MK.surf(Color(0.75, 0.6, 0.1) if not theme.neon else Color(0.9, 0.9, 0.95), {"grime": 0.8, "variation": 0.5, "roughness": 0.8, "tex_scale": 0.1, "world": true, "albedo2": Color(0.2, 0.18, 0.15)})
-	var ring := MK.add(self, MK.torus(S * 0.42, S * 0.43), lm, Vector3(0, 0.02, 0), Vector3.ZERO, Vector3(1, 0.002, 1), false)
+	var Sm: float = L.get("S_in", S)
+	var ring := MK.add(self, MK.torus(Sm * 0.42, Sm * 0.43), lm, Vector3(0, 0.02, 0), Vector3.ZERO, Vector3(1, 0.002, 1), false)
 	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	for i in 4:
 		var a := i * PI / 2
-		MK.add(self, MK.box(Vector3(1.0, 0.02, S * 0.35)), lm, Vector3(sin(a) * S * 0.62, 0.02, cos(a) * S * 0.62), Vector3(0, a, 0), Vector3.ONE, false)
+		MK.add(self, MK.box(Vector3(1.0, 0.02, Sm * 0.35)), lm, Vector3(sin(a) * Sm * 0.62, 0.02, cos(a) * Sm * 0.62), Vector3(0, a, 0), Vector3.ONE, false)
 
 func _static_mesh(mesh: Mesh, mat: Material, pos: Vector3, rot := Vector3.ZERO, convex := true) -> StaticBody3D:
 	var b := StaticBody3D.new()
@@ -453,6 +518,7 @@ func _pad(pos: Vector3, type: String) -> void:
 	MK.add(n, MK.cyl(2.2, 2.5, 0.25, 32), MK.metal(Color(0.15, 0.15, 0.17), 0.4), Vector3(0, 0.12, 0))
 	MK.add(n, MK.torus(1.8, 2.05), MK.glow(col, 5.0), Vector3(0, 0.26, 0), Vector3.ZERO, Vector3(1, 0.4, 1), false)
 	var item := Node3D.new()
+	item.set_meta("dyn", true)
 	item.position = Vector3(0, 1.6, 0)
 	n.add_child(item)
 	_pickup_icon(item, type, col)
@@ -482,6 +548,12 @@ func _pickup_icon(item: Node3D, type: String, col: Color) -> void:
 		"ricochet":
 			MK.add(item, MK.sphere(0.6, 14), MK.metal(Color(0.15, 0.35, 0.2)))
 			MK.add(item, MK.torus(0.58, 0.66), gm)
+		"freeze":
+			MK.add(item, MK.cyl(0.0, 0.55, 1.2, 6), gm, Vector3(0, 0.3, 0))
+			MK.add(item, MK.cyl(0.55, 0.0, 0.6, 6), gm, Vector3(0, -0.6, 0))
+		"shield":
+			MK.add(item, MK.torus(0.7, 0.85), gm, Vector3.ZERO, Vector3(PI / 2, 0, 0))
+			MK.add(item, MK.sphere(0.35, 10), gm)
 		_:
 			var s := 1.5 if type == "power" else 1.0
 			MK.add(item, MK.cyl(0.2 * s, 0.2 * s, 1.3 * s, 10), MK.metal(Color(0.8, 0.8, 0.8), 0.3), Vector3.ZERO, Vector3(0, 0, PI / 4))
@@ -640,12 +712,12 @@ func _weather() -> void:
 	var w: String = theme.weather
 	match w:
 		"embers":
-			weather = FX.particles("weather_embers", 600, 6.0, "add", FX.tex_soft(), 1.0, false, 2.0)
+			weather = FX.particles("weather_embers", 300, 6.0, "add", FX.tex_soft(), 1.0, false, 2.0)
 		"snow":
-			weather = FX.particles("weather_snow", 2500, 8.0, "mix", FX.tex_soft(), 1.0)
+			weather = FX.particles("weather_snow", 1200, 8.0, "mix", FX.tex_soft(), 1.0)
 			(weather.draw_pass_1.material as StandardMaterial3D).shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		"rain":
-			weather = FX.particles("weather_rain", 3000, 1.6, "add", FX.tex_soft(), 1.0)
+			weather = FX.particles("weather_rain", 1400, 1.6, "add", FX.tex_soft(), 1.0)
 			(weather.draw_pass_1 as QuadMesh).size = Vector2(0.05, 1.6)
 	if weather:
 		if Game.settings.gfx == "low":
@@ -658,6 +730,12 @@ func _weather() -> void:
 
 func tick(dt: float, cam_pos: Vector3) -> void:
 	_time += dt
+	if district and not secret_found and MatchScene.current and MatchScene.current.player:
+		var pp: Vector3 = MatchScene.current.player.global_position
+		if district.secret_rect.has_point(Vector2(pp.x, pp.z)):
+			secret_found = true
+			MatchScene.current.hud.big("SECRET FOUND", 2.0)
+			Sfx.play("pickup", null, 0.0, 0.8)
 	if weather:
 		weather.global_position = Vector3(cam_pos.x, 25.0 if theme.weather != "embers" else 8.0, cam_pos.z)
 	for p in pads:
@@ -683,3 +761,90 @@ func tick(dt: float, cam_pos: Vector3) -> void:
 			sun.light_energy = e * 3.0
 			create_tween().tween_property(sun, "light_energy", e, 0.4)
 			Sfx.play("explode_big", null, -12.0, 0.45)
+
+# ---------------------------------------------------------------- navigation for the AI
+
+## Waypoints: the district's street graph plus points inside the coliseum.
+func nav_points() -> Array:
+	var pts: Array = []
+	if district:
+		pts.append_array(district.nav)
+	for i in 12:
+		var a := TAU * i / 12.0
+		pts.append(Vector3(sin(a), 0, cos(a)) * S_in * 0.55)
+	return pts
+
+func _clear(a: Vector3, b: Vector3) -> bool:
+	var q := PhysicsRayQueryParameters3D.create(a + Vector3(0, 1.2, 0), b + Vector3(0, 1.2, 0), 1)
+	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+
+func _build_nav() -> void:
+	var pts := nav_points()
+	_nav_edges = []
+	for i in pts.size():
+		_nav_edges.append([])
+	for i in pts.size():
+		for j in range(i + 1, pts.size()):
+			var d: float = pts[i].distance_to(pts[j])
+			if d < 75.0 and _clear(pts[i], pts[j]):
+				_nav_edges[i].append(j)
+				_nav_edges[j].append(i)
+
+## Next point to drive toward to get from 'from' to 'to' around buildings. Returns 'to' if
+## there is a clear line, or no route.
+func route(from: Vector3, to: Vector3) -> Vector3:
+	if district == null or _clear(from, to):
+		return to
+	if _nav_edges.is_empty():
+		_build_nav()
+	var pts := nav_points()
+	var start := _nearest_visible(pts, from)
+	var goal := _nearest_visible(pts, to)
+	if start < 0 or goal < 0:
+		return to
+	if start == goal:
+		return pts[start]
+	# A* over the street graph
+	var open := [start]
+	var came := {}
+	var g := {start: 0.0}
+	var f := {start: pts[start].distance_to(pts[goal])}
+	while not open.is_empty():
+		var cur: int = open[0]
+		for o in open:
+			if f.get(o, INF) < f.get(cur, INF):
+				cur = o
+		if cur == goal:
+			break
+		open.erase(cur)
+		for nb in _nav_edges[cur]:
+			var ng: float = g[cur] + pts[cur].distance_to(pts[nb])
+			if ng < g.get(nb, INF):
+				came[nb] = cur
+				g[nb] = ng
+				f[nb] = ng + pts[nb].distance_to(pts[goal])
+				if not open.has(nb):
+					open.append(nb)
+	if not came.has(goal):
+		return pts[start]
+	# walk back to the first step after start, skipping steps we can already see past
+	var path := [goal]
+	while path[0] != start:
+		path.push_front(came[path[0]])
+	for i in range(path.size() - 1, 0, -1):
+		if _clear(from, pts[path[i]]):
+			return pts[path[i]]
+	return pts[path[1]] if path.size() > 1 else pts[start]
+
+func _nearest_visible(pts: Array, p: Vector3) -> int:
+	var order := range(pts.size())
+	order.sort_custom(func(a, b): return pts[a].distance_squared_to(p) < pts[b].distance_squared_to(p))
+	for k in mini(8, order.size()):
+		if _clear(p, pts[order[k]]):
+			return order[k]
+	return order[0] if order.size() > 0 else -1
+
+## A random street point, for patrols.
+func random_nav_point() -> Vector3:
+	var pts := nav_points()
+	return pts[randi() % pts.size()]

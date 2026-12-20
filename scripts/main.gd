@@ -22,6 +22,8 @@ func _ready() -> void:
 			args[a.substr(2)] = true
 	if args.has("gfx"):
 		Game.settings.gfx = args.gfx
+	apply_render_scale()
+	get_viewport().size_changed.connect(apply_render_scale)
 	if args.has("auto"):
 		var parts: PackedStringArray = str(args.auto).split(":")
 		var lvl := parts[0]
@@ -40,9 +42,73 @@ func _ready() -> void:
 	if args.has("sim"):
 		_sim_log()
 
+## Render the 3D view at a fixed internal resolution and upscale with FSR, so a Retina
+## screen costs the same as a 1080p one. The HUD still draws at full resolution.
+func apply_render_scale() -> void:
+	var vp := get_viewport()
+	var win_h := float(DisplayServer.window_get_size().y)
+	var target: float = {"low": 540.0, "medium": 720.0, "high": 900.0}.get(Game.settings.gfx, 900.0)
+	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR
+	var sc := clampf(target / maxf(win_h, 1.0), 0.4, 1.0)
+	vp.scaling_3d_scale = 1.0 if sc > 0.85 else sc
+	_dyn_max = vp.scaling_3d_scale
+	vp.fsr_sharpness = 0.4
+	vp.msaa_3d = Viewport.MSAA_DISABLED
+	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+	if OS.has_environment("MM_NOAA"):
+		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
+	if OS.has_environment("MM_SCALE"):
+		vp.scaling_3d_scale = float(OS.get_environment("MM_SCALE"))
+	print("RENDER win=", DisplayServer.window_get_size(), " vp=", vp.get_visible_rect().size, " scale=", vp.scaling_3d_scale)
+	if OS.has_environment("MM_BILIN"):
+		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+
+var _dyn_avg := 10.0
+var _dyn_t := 0.0
+var _dyn_max := 1.0
+
+## Drop the 3D resolution a little while the frame rate sags (big fights, lots of fire)
+## and bring it back once things calm down, so the game holds 60 fps.
+func _dynamic_resolution(dt: float) -> void:
+	if match_node == null or OS.has_environment("MM_SCALE"):
+		return
+	var vp := get_viewport()
+	var rid := vp.get_viewport_rid()
+	RenderingServer.viewport_set_measure_render_time(rid, true)
+	# GPU time in ms; frame time alone can't tell headroom apart under vsync
+	var gpu := RenderingServer.viewport_get_measured_render_time_gpu(rid)
+	_dyn_avg = lerpf(_dyn_avg, maxf(gpu, dt * 1000.0 - 2.0 if dt > 0.02 else 0.0), 0.15)
+	_dyn_t -= dt
+	if _dyn_t > 0.0:
+		return
+	_dyn_t = 0.25
+	var sc := vp.scaling_3d_scale
+	if _dyn_avg > 14.0:
+		sc = maxf(0.6, sc - 0.06)
+	elif _dyn_avg < 10.5:
+		sc = minf(_dyn_max, sc + 0.03)
+	if not is_equal_approx(sc, vp.scaling_3d_scale):
+		vp.scaling_3d_scale = sc
+		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if sc < 0.99 else Viewport.SCALING_3D_MODE_BILINEAR
+
 # ------------------------------------------------------------------ test hooks
 
 func _auto_shots() -> void:
+	if args.has("top"):
+		await get_tree().create_timer(2.0, true, false, true).timeout
+	if args.has("top") and match_node:
+		# test hook: orthographic map view of the whole arena
+		var tc := Camera3D.new()
+		tc.projection = Camera3D.PROJECTION_ORTHOGONAL
+		tc.size = match_node.level.S * 2.1
+		tc.far = 1200.0
+		match_node.add_child(tc)
+		tc.global_transform = Transform3D(Basis.from_euler(Vector3(-PI / 2, 0, 0)), Vector3(0, 400, 0))
+		if str(args.top) == "iso":
+			tc.projection = Camera3D.PROJECTION_PERSPECTIVE
+			tc.fov = 50.0
+			tc.global_transform = Transform3D.IDENTITY.translated(Vector3(0, 230, 330)).looking_at(Vector3(0, 0, 40))
+		tc.current = true
 	var spec: PackedStringArray = str(args.shot).split(",")
 	var t0 := 0.0
 	for s in spec:
@@ -82,13 +148,42 @@ func _sim_log() -> void:
 			print("DRIVE t=%d radius=%.1f kmh=%.0f fwd=%.1f up=%.2f contacts=%d ef=%.0f pos=%s" % [t, m.player.fwd_speed() / maxf(absf(m.player.angular_velocity.y), 0.01), m.player.speed() * 3.6, m.player.fwd_speed(), m.player.global_basis.y.y, m.player.wheel_nodes.filter(func(w): return w.is_in_contact()).size(), m.player.engine_force, m.player.global_position])
 		if m.boss and OS.has_environment("MM_DEBUG"):
 			print("BOSSDBG ts=", Engine.time_scale, " bpos=", m.boss.global_position.snappedf(0.1), " bup=", snappedf(m.boss.global_basis.y.y, 0.01), " bspd=", snappedf(m.boss.fwd_speed(), 0.1), " thr=", m.boss.inp.throttle, " st=", snappedf(m.boss.inp.steer, 0.1), " ppos=", m.player.global_position.snappedf(0.1), " pai=", m.player.ai.state if m.player.ai else "")
+		if args.has("census") and t == 5.0:
+			var cnt := {}
+			var stack: Array[Node] = [m]
+			while stack.size() > 0:
+				var nd: Node = stack.pop_back()
+				stack.append_array(nd.get_children())
+				var k := nd.get_class()
+				if nd is MeshInstance3D:
+					k += ":" + str(nd.get_parent().name).left(12) + (":sh" if nd.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF else "")
+				if nd is Light3D:
+					k += (":sh" if nd.shadow_enabled else "")
+				cnt[k] = cnt.get(k, 0) + 1
+			var ks := cnt.keys()
+			ks.sort_custom(func(x, y): return cnt[x] > cnt[y])
+			for k in ks.slice(0, 25):
+				print("CENSUS ", cnt[k], " ", k)
+		if args.has("perf"):
+			print("PERF worst=%dms slow=%d scale=%.2f gpu=%.1f " % [int(_worst_dt * 1000.0), _slow_frames, get_viewport().scaling_3d_scale, _dyn_avg], "fps=%d proc=%.1fms phys=%.1fms draws=%d prims=%dk objs=%d nodes=%d bodies=%d" % [Engine.get_frames_per_second(), Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME) / 1000, Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME), Performance.get_monitor(Performance.OBJECT_NODE_COUNT), Performance.get_monitor(Performance.PHYSICS_3D_ACTIVE_OBJECTS)])
+			_worst_dt = 0.0
+			_slow_frames = 0
 		print("SIM boss=%s " % (str(int(m.boss.hp)) if m.boss else "-"), "t=%d alive=%d player_hp=%d kills=%d avg_dist=%.0f avg_speed_kmh=%.0f state=%s" % [t, m.enemies_left(), m.player.hp, m.player.kills, d / maxf(1, n), spd / maxf(1, m.cars.size()) * 3.6, m.state])
 	get_tree().quit()
 
 func _menu_shots() -> void:
 	pass
 
+var _worst_dt := 0.0
+var _slow_frames := 0
+
 func _process(_dt: float) -> void:
+	_worst_dt = maxf(_worst_dt, _dt)
+	_dynamic_resolution(_dt)
+	if _dt > 1.0 / 40.0:
+		_slow_frames += 1
+	if _dt > 0.06 and OS.has_environment("MM_TRACE"):
+		print("HITCH f=", Engine.get_process_frames(), " ms=", int(_dt * 1000.0))
 	if args.has("drive") and match_node and match_node.state == "play":
 		Input.action_press("accelerate")
 		if str(args.drive) == "turn":

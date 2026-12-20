@@ -1,6 +1,6 @@
 // Generic triplanar PBR surface: paint, metal, concrete, ground. Grime, wear, panel lines.
 shader_type spatial;
-render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;
+render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_lambert, specular_schlick_ggx;
 
 uniform vec3 albedo : source_color = vec3(0.5);
 uniform vec3 albedo2 : source_color = vec3(0.12, 0.1, 0.08);
@@ -47,12 +47,18 @@ vec4 tri(sampler2D s, vec3 p, vec3 w) {
 	return texture(s, p.zy) * w.x + texture(s, p.xz + 0.37) * w.y + texture(s, p.xy + 0.71) * w.z;
 }
 
+// one sample on the dominant axis: used for the fine detail layers, far cheaper than triplanar
+vec4 mono(sampler2D s, vec3 p, vec3 w) {
+	vec2 uv = (w.x > w.y && w.x > w.z) ? p.zy : ((w.y > w.z) ? p.xz + 0.37 : p.xy + 0.71);
+	return texture(s, uv);
+}
+
 void fragment() {
 	vec3 w = pow(abs(tp_nrm), vec3(4.0));
 	w /= (w.x + w.y + w.z);
 	vec3 p = tp_pos * tex_scale;
 	vec4 n1 = tri(noise_tex, p, w);
-	vec4 n2 = tri(noise_tex, p * 3.7, w);
+	vec4 n2 = mono(noise_tex, p * 3.7, w);
 	float gm = smoothstep(0.42, 0.78, n1.r * 0.55 + n2.g * 0.45 + (grime - 0.5) * 0.6);
 	// panel seams
 	float pl = 0.0;
@@ -83,10 +89,8 @@ void fragment() {
 	r = mix(r, 0.08, wet * smoothstep(0.35, 0.6, n1.r));
 	r = mix(r, 0.15, frozen);
 	ROUGHNESS = clamp(r, 0.04, 1.0);
-	NORMAL_MAP = tri(normal_tex, p * 1.7, w).rgb;
+	NORMAL_MAP = mono(normal_tex, p * 1.7, w).rgb;
 	NORMAL_MAP_DEPTH = normal_strength * (1.0 + ck * 2.0);
-	CLEARCOAT = clearcoat_amt * (1.0 - gm * grime);
-	CLEARCOAT_ROUGHNESS = 0.12;
 	EMISSION = emission_color * emission_energy + vec3(1.0, 0.85, 0.7) * hit_flash * 0.5;
 	if (cloak > 0.0) {
 		float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);

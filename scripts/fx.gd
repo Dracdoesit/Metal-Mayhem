@@ -271,6 +271,8 @@ static func pmat(kind: String) -> ParticleProcessMaterial:
 
 static func particles(kind: String, amount: int, lifetime: float, blend: String, tex: Texture2D, quad := 1.0, one_shot := false, energy := 1.0) -> GPUParticles3D:
 	var p := GPUParticles3D.new()
+	if OS.has_environment("MM_TRACE"):
+		print("FXT f=", Engine.get_process_frames(), " ", kind)
 	p.process_material = pmat(kind)
 	p.amount = amount
 	p.lifetime = lifetime
@@ -303,10 +305,10 @@ func flash(pos: Vector3, color: Color, energy := 8.0, rng := 18.0, dur := 0.35) 
 	tw.tween_callback(func(): l.visible = false)
 
 func explosion(pos: Vector3, size := 1.0, color := Color(1.0, 0.55, 0.2)) -> void:
-	var fb := particles("fireball", int(24 * size) + 8, 0.9, "add", tex_puff(), 1.6 * size, true)
+	var fb := particles("fireball", int(14 * size) + 6, 0.9, "add", tex_puff(), 1.6 * size, true)
 	_oneshot(fb, pos, 0.9)
 	if quality_high or size > 1.2:
-		var sm := particles("smoke_big", int(16 * size) + 6, 3.2, "mix", tex_puff(), 1.5 * size, true)
+		var sm := particles("smoke_big", int(8 * size) + 4, 3.2, "mix", tex_puff(), 1.5 * size, true)
 		_oneshot(sm, pos + Vector3(0, 0.6, 0), 3.2)
 	sparks(pos, int(40 * size))
 	if size >= 1.0:
@@ -385,22 +387,22 @@ func bolt(a: Vector3, b: Vector3, color := Color(0.6, 0.9, 1.0)) -> void:
 
 ## Persistent emitters attached to cars/projectiles.
 static func trail(color := Color(1, 0.6, 0.2), size := 1.0) -> GPUParticles3D:
-	var p := particles("smoke_trail", 48, 1.4, "mix", tex_puff(), 0.9 * size)
+	var p := particles("smoke_trail", 24, 1.4, "mix", tex_puff(), 0.9 * size)
 	p.local_coords = false
 	return p
 
 static func damage_smoke() -> GPUParticles3D:
-	var p := particles("damage_smoke", 26, 2.2, "mix", tex_puff(), 1.0)
+	var p := particles("damage_smoke", 14, 2.2, "mix", tex_puff(), 1.0)
 	p.local_coords = false
 	return p
 
 static func flames(size := 1.0) -> GPUParticles3D:
-	var p := particles("flames", 26, 0.8, "add", tex_puff(), 1.2 * size)
+	var p := particles("flames", 16, 0.8, "add", tex_puff(), 1.2 * size)
 	p.local_coords = false
 	return p
 
 static func flamethrower() -> GPUParticles3D:
-	var p := particles("flamethrower", 90, 0.75, "add", tex_puff(), 1.4)
+	var p := particles("flamethrower", 50, 0.75, "add", tex_puff(), 1.4)
 	p.local_coords = false
 	return p
 
@@ -410,6 +412,6 @@ static func boost_flame() -> GPUParticles3D:
 	return p
 
 static func dust() -> GPUParticles3D:
-	var p := particles("dust", 30, 1.4, "mix", tex_puff(), 1.4)
+	var p := particles("dust", 16, 1.4, "mix", tex_puff(), 1.4)
 	p.local_coords = false
 	return p

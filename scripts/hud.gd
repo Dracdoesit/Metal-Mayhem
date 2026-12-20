@@ -33,6 +33,7 @@ var reticle: Control
 var pause_box: Control
 var status_lbl: Label
 var combo_lbl: Label
+var lives_lbl: Label
 var _toast_t := 0.0
 var _big_t := 0.0
 var _dmg := 0.0
@@ -41,7 +42,7 @@ var hitm: Control
 var _hit_t := 0.0
 var _hit_big := false
 
-const ICONS := {"special": "★", "homing": "H", "fire": "F", "power": "P", "napalm": "N", "mines": "M", "ricochet": "R"}
+const ICONS := {"mg": "MG", "freeze": "Z", "shield": "S", "special": "★", "homing": "H", "fire": "F", "power": "P", "napalm": "N", "mines": "M", "ricochet": "R"}
 
 func _ready() -> void:
 	layer = 5
@@ -145,11 +146,8 @@ func _status_panel() -> void:
 	h2.add_child(UI.label("TURBO", 16, Color(0.8, 0.8, 0.8), false))
 	boost_bar = UI.bar(Color(0.25, 0.6, 1.0), 290, 12)
 	h2.add_child(boost_bar)
-	var h3 := HBoxContainer.new()
-	v.add_child(h3)
-	h3.add_child(UI.label("ENERGY", 16, Color(0.8, 0.8, 0.8), false))
-	en_bar = UI.bar(Color(0.9, 0.3, 1.0), 282, 10)
-	h3.add_child(en_bar)
+	lives_lbl = UI.label("", 18, Color(1, 0.85, 0.5), true)
+	v.add_child(lives_lbl)
 	status_lbl = UI.label("", 18, Color(0.6, 0.9, 1.0), true)
 	v.add_child(status_lbl)
 
@@ -159,8 +157,8 @@ func _weapon_panel() -> void:
 	p.anchor_right = 0.5
 	p.anchor_top = 1.0
 	p.anchor_bottom = 1.0
-	p.offset_left = -330
-	p.offset_right = 330
+	p.offset_left = -440
+	p.offset_right = 440
 	p.offset_top = -128
 	p.offset_bottom = -20
 	root.add_child(p)
@@ -185,7 +183,7 @@ func _weapon_panel() -> void:
 		var hb := HBoxContainer.new()
 		hb.alignment = BoxContainer.ALIGNMENT_CENTER
 		cell.add_child(hb)
-		var col: Color = Color(1, 0.8, 0.2) if w == "special" else Data.WEAPONS[w].color
+		var col: Color = Color(1, 0.8, 0.2) if w == "special" else (Color(1, 0.95, 0.8) if w == "mg" else Data.WEAPONS[w].color)
 		hb.add_child(UI.label(ICONS[w], 24, col, true, 3))
 		var n := UI.label("", 20, Color.WHITE, true, 3)
 		hb.add_child(n)
@@ -278,7 +276,7 @@ func tick(dt: float) -> void:
 	(hp_bar.get_theme_stylebox("fill") as StyleBoxFlat).bg_color = Color(0.2, 0.95, 0.35).lerp(Color(1, 0.15, 0.05), 1.0 - r) if r > 0.25 else Color(1, 0.1, 0.05) * (0.7 + 0.3 * sin(Time.get_ticks_msec() * 0.015))
 	hp_num.text = str(int(ceil(p.hp)))
 	boost_bar.value = p.boost
-	en_bar.value = p.energy
+	lives_lbl.text = "LIVES: " + str(M.lives + (0 if p.dead else 1))
 	var st := []
 	if p.frozen > 0.0:
 		st.append("FROZEN")
@@ -292,28 +290,30 @@ func tick(dt: float) -> void:
 		st.append("SHIELD")
 	status_lbl.text = "  ".join(st)
 	var w := p.sel
-	if w == "special":
+	if w == "mg":
+		wname.text = "MACHINE GUN  "
+		wammo.text = "∞"
+	elif w == "special":
 		wname.text = p.def.sp + "  "
 		wammo.text = ("x" + str(p.sig.n)) if p.sig.n > 0 else ("CHARGING " + str(int(p.sig.t / 16.0 * 100.0)) + "%")
 	else:
 		wname.text = Data.WEAPONS[w].name + "  "
 		wammo.text = "x" + str(p.weapons[w])
 	for k in wcells:
-		var n: int = p.sig.n if k == "special" else p.weapons[k]
+		var n: int = 1 if k == "mg" else (p.sig.n if k == "special" else p.weapons[k])
 		var c: Dictionary = wcells[k]
-		c.n.text = str(n) if n > 0 else ""
+		c.n.text = "" if k == "mg" else (str(n) if n > 0 else "")
 		c.cell.modulate = Color(1, 1, 1, 1.0 if n > 0 else 0.35)
 		if c.state != (k == w):
 			c.state = k == w
 			c.cell.add_theme_stylebox_override("panel", c.on if c.state else c.off)
-	var left := M.enemies_left()
+	var left := M.enemies_remaining()
 	enemies_lbl.text = ("BOSS" if M.boss and not M.boss.dead else str(left) + (" ENEMY LEFT" if left == 1 else " ENEMIES LEFT"))
 	speed_lbl.text = str(int(absf(p.fwd_speed()) * 3.6)) + " KM/H"
 	if M.boss:
 		boss_bar.value = M.boss.hp / M.boss.max_hp * 100.0
 		boss_box.visible = not M.boss.dead
 	# combo buffer
-	combo_lbl.text = " ".join(M.combo_buf.split("")) if M.combo_buf != "" else ""
 	# timers
 	if _toast_t > 0.0:
 		_toast_t -= dt

@@ -16,8 +16,9 @@ var max_hp := 100.0
 var boost := 100.0
 var energy := 100.0
 var sig := {"n": 1, "max": 2, "t": 0.0}
-var weapons := {"homing": 2, "fire": 2, "power": 0, "napalm": 0, "mines": 0, "ricochet": 0}
-var sel := "special"
+var weapons := {"homing": 2, "fire": 2, "power": 0, "napalm": 0, "mines": 0, "ricochet": 0, "freeze": 0, "shield": 0}
+var sel := "mg"
+var body_len := 4.5
 var inp := {"throttle": 0.0, "steer": 0.0, "handbrake": false, "boost": false, "fire": false, "special": false}
 var dead := false
 var kills := 0
@@ -113,6 +114,7 @@ func setup(k: String, player: bool, hp_mul := 1.0) -> void:
 	var cs := CollisionShape3D.new()
 	var bs := BoxShape3D.new()
 	var sz := aabb.size
+	body_len = sz.z
 	var bottom := aabb.position.y + 0.1
 	if def.style == "monster":
 		bottom = 0.9
@@ -619,11 +621,13 @@ func cycle_weapon(dirn: int) -> void:
 	for k in order.size():
 		i = (i + dirn + order.size()) % order.size()
 		var w: String = order[i]
-		if w == "special" or weapons[w] > 0:
+		if has_ammo(w):
 			sel = w
 			return
 
 func has_ammo(w: String) -> bool:
+	if w == "mg":
+		return true
 	return sig.n >= 1 if w == "special" else weapons.get(w, 0) > 0
 
 ## Blow the car apart: the biggest body panels and two wheels fly off as physics debris.

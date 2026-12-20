@@ -18,6 +18,9 @@ var player_bias := 0.45
 var close_t := 0.0
 var run_t := 0.0
 var run_pt := Vector3.ZERO
+var route_pt := Vector3.ZERO
+var route_for := Vector3(INF, 0, 0)
+var route_t := 0.0
 
 func _init(c: Car) -> void:
 	car = c
@@ -64,6 +67,14 @@ func think(dt: float, M) -> void:
 	if run_t > 0.0:
 		run_t -= dt
 		dest = run_pt
+	# around buildings: follow the street graph when the destination is out of sight
+	route_t -= dt
+	if M.arena.district and p.distance_to(dest) > 18.0:
+		if route_t <= 0.0 or dest.distance_to(route_for) > 12.0:
+			route_t = 0.35
+			route_for = dest
+			route_pt = M.arena.route(p, dest)
+		dest = route_pt
 	var local := car.to_local(dest)
 	var ang := atan2(local.x, local.z)
 	var dist := Vector2(local.x, local.z).length()
@@ -164,6 +175,10 @@ func _pick_weapon(d: float, fa: float) -> String:
 		return "napalm"
 	if w.mines > 0 and fa > 2.4 and d < 25.0:
 		return "mines"
+	if w.shield > 0 and car.hp < car.max_hp * 0.35 and car.shield <= 0.0:
+		return "shield"
+	if w.freeze > 0 and fa < 0.2 and d < 60.0:
+		return "freeze"
 	return ""
 
 func _sig_ready(d: float, fa: float) -> bool:
@@ -229,8 +244,11 @@ func _choose(M) -> void:
 	else:
 		state = "patrol"
 		if wander == Vector3.ZERO or car.global_position.distance_to(wander) < 15.0:
-			var S: float = M.level.S * 0.75
-			wander = Vector3(randf_range(-S, S), 0, randf_range(-S, S))
+			if M.arena.district:
+				wander = M.arena.random_nav_point()
+			else:
+				var S: float = M.level.S * 0.75
+				wander = Vector3(randf_range(-S, S), 0, randf_range(-S, S))
 		goal = wander
 
 func _ray(M, a: Vector3, b: Vector3) -> bool:
