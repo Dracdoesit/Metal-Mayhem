@@ -109,7 +109,7 @@ func setup(lvl: String, player_key: String, foe_keys: Array, boss_key := "") -> 
 			order[i] = near[mini(i - 1, near.size() - 1)] if near.size() > 0 else order[i]
 	player = _spawn(player_key, true, sp[order[0]], 1.25, arena.spawn_heads[order[0]])
 	# the garage perk rides along in offline modes; Endless drafts its own
-	if not endless and not Net.online and Game.equipped_perk() != "":
+	if Game.mode in ["tour", "mission", "battle"] and not Net.online and Game.equipped_perk() != "":
 		_add_perk(player, Game.equipped_perk())
 	var D: Dictionary = Game.diff()
 	var idx := 1
@@ -2187,6 +2187,9 @@ func _respawn_player() -> void:
 	for pk in old.perks:
 		_add_perk(player, pk)
 	player.upgrades = old.upgrades.duplicate()
+	if endless:
+		player.max_hp = old.max_hp
+		player.hp = player.max_hp
 	player.dmg_mul = old.dmg_mul
 	player.sig.n = mini(old.sig.n, player.sig.max)
 	player.shield = 3.0
