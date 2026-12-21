@@ -101,10 +101,10 @@ func buy_driver(k: String) -> bool:
 const PERK_PRICE := 600
 
 func owns_perk(id: String) -> bool:
-	return id in profile.get("owned_perks", [])
+	return Data.PERKS.has(id) and id in profile.get("owned_perks", [])
 
 func buy_perk(id: String) -> bool:
-	if owns_perk(id) or profile.coins < PERK_PRICE:
+	if not Data.PERKS.has(id) or owns_perk(id) or profile.coins < PERK_PRICE:
 		return false
 	profile.coins -= PERK_PRICE
 	if not profile.has("owned_perks"):
