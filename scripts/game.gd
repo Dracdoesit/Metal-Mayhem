@@ -189,6 +189,7 @@ func record_match(level_key: String, win: bool, st: Dictionary) -> Dictionary:
 			c.done = true
 			profile.coins += c.reward
 			out.done.append(c)
+	out.feats = mastery_update(driver, win, st)
 	# xp and level-ups
 	out.xp = score
 	out.old_level = profile.level
@@ -200,6 +201,41 @@ func record_match(level_key: String, win: bool, st: Dictionary) -> Dictionary:
 		out.levels += 1
 	save()
 	return out
+
+## Driver mastery: five feats per car, each worth 300 coins once.
+const FEATS := [
+	{"id": "wrecker", "name": "WRECKER", "text": "Wreck 30 cars", "stat": "kills", "goal": 30},
+	{"id": "specialist", "name": "SPECIALIST", "text": "Use your special 40 times", "stat": "specials", "goal": 40},
+	{"id": "flawless", "name": "FLAWLESS", "text": "Win a match without losing a life", "stat": "flawless", "goal": 1},
+	{"id": "avenger", "name": "AVENGER", "text": "Collect 5 nemesis bounties", "stat": "revenges", "goal": 5},
+	{"id": "survivor", "name": "SURVIVOR", "text": "Clear wave 8 in Endless Mayhem", "stat": "wave", "goal": 8, "max": true},
+]
+const FEAT_REWARD := 300
+
+func mastery(dk: String) -> Dictionary:
+	if not profile.has("mastery"):
+		profile["mastery"] = {}
+	if not profile.mastery.has(dk):
+		profile.mastery[dk] = {"done": [], "n": {}}
+	return profile.mastery[dk]
+
+## Adds this match to the driver's feat counters; returns the feats finished just now.
+func mastery_update(dk: String, win: bool, st: Dictionary) -> Array:
+	var m := mastery(dk)
+	var got := []
+	var add := {"kills": int(st.get("kills", 0)), "specials": int(st.get("specials", 0)), "revenges": int(st.get("revenges", 0)),
+		"flawless": 1 if win and int(st.get("lives_lost", 0)) == 0 else 0, "wave": int(st.get("wave", 0))}
+	for f in FEATS:
+		if f.id in m.done:
+			continue
+		var cur := int(m.n.get(f.id, 0))
+		cur = maxi(cur, add[f.stat]) if f.get("max", false) else cur + add[f.stat]
+		m.n[f.id] = mini(cur, int(f.goal))
+		if cur >= int(f.goal):
+			m.done.append(f.id)
+			profile.coins += FEAT_REWARD
+			got.append(f)
+	return got
 
 ## Endless Mayhem: keeps the best wave per driver; returns the name of a paint unlocked
 ## by reaching wave 5 or 10 for the first time, or "".
