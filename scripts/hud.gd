@@ -20,6 +20,7 @@ var wcells := {}
 var enemies_lbl: Label
 var board_lbl: Label
 var stage_lbl: Label
+var missile_lbl: Label
 var speed_lbl: Label
 var feed_box: VBoxContainer
 var toast_lbl: Label
@@ -212,28 +213,36 @@ func _missile_warning(dt: float) -> void:
 	var p: Car = M.player
 	_warn_t = maxf(0.0, _warn_t - dt)
 	if p == null or p.dead:
+		missile_lbl.hide()
+		stage_lbl.show()
 		return
 	var close := 1e9
+	var behind := false
 	for pr in get_tree().get_nodes_in_group("proj"):
 		if pr.target == p and pr.shooter != p and is_instance_valid(pr):
-			close = minf(close, pr.global_position.distance_to(p.global_position))
+			var distance: float = pr.global_position.distance_to(p.global_position)
+			if distance < close:
+				close = distance
+				behind = p.forward().dot(pr.global_position - p.global_position) < 0.0
 	if close < 90.0:
 		_warn_t = 0.25
+		missile_lbl.text = "MISSILE BEHIND  •  TURN HARD" if behind else "MISSILE INBOUND  •  TURN HARD"
 		_beep_t -= dt
 		if _beep_t <= 0.0:
 			_beep_t = clampf(close / 120.0, 0.12, 0.6)
 			Sfx.play("click", null, 2.0, 1.8)
 
+	missile_lbl.visible = _warn_t > 0.0
+	stage_lbl.visible = not missile_lbl.visible
+
 func _draw_missiles(cam: Camera3D, vs: Vector2, ctr: Vector2) -> void:
 	var p: Car = M.player
 	var n := 0
-	var behind := false
 	for pr in get_tree().get_nodes_in_group("proj"):
 		if pr.target == p and pr.shooter != p and is_instance_valid(pr):
 			var d: float = pr.global_position.distance_to(p.global_position)
 			if d < 90.0:
 				_edge_arrow(cam, vs, ctr, pr.global_position, d, Color(1, 0.1, 0.1, 1.0), 30.0, "MISSILE ")
-				behind = behind or cam.is_position_behind(pr.global_position)
 				n += 1
 	if n > 0:
 		var a := 0.25 + 0.2 * sin(Time.get_ticks_msec() * 0.03)
@@ -242,8 +251,6 @@ func _draw_missiles(cam: Camera3D, vs: Vector2, ctr: Vector2) -> void:
 		arrows.draw_rect(Rect2(0, vs.y - 14, vs.x, 14), c)
 		arrows.draw_rect(Rect2(0, 0, 14, vs.y), c)
 		arrows.draw_rect(Rect2(vs.x - 14, 0, 14, vs.y), c)
-		var msg := "MISSILE BEHIND YOU!  TURN HARD" if behind else "INCOMING MISSILE!  TURN HARD"
-		arrows.draw_string(UI.title_font(), Vector2(ctr.x - 320, vs.y * 0.7), msg, HORIZONTAL_ALIGNMENT_CENTER, 640, 30, Color(1, 0.2, 0.15))
 
 ## Tags over cars on screen: FINISH IT on nearly-wrecked enemies, REVENGE on the one that got you.
 func _draw_tags(cam: Camera3D, vs: Vector2) -> void:
@@ -336,23 +343,19 @@ func _sp_key() -> String:
 ## First matches: explain the driver's special and how it charges.
 func special_tip() -> void:
 	var p := UI.panel(Color(0.06, 0.03, 0.1, 0.92), Color(1, 0.8, 0.2, 0.95))
-	p.anchor_left = 0.5
-	p.anchor_right = 0.5
-	p.offset_left = -430
-	p.offset_right = 430
-	p.offset_top = 170
+	p.position = Vector2(24, 198)
 	root.add_child(p)
 	var v := VBoxContainer.new()
 	p.add_child(v)
 	var d: Dictionary = M.player.def
-	v.add_child(UI.label("YOUR SPECIAL: " + d.get("sp", "SPECIAL"), 30, Color(1, 0.8, 0.2), true, 5))
+	v.add_child(UI.label(d.get("sp", "SPECIAL"), 23, Color(1, 0.8, 0.2), true, 5))
 	var l := UI.label(d.get("spd", ""), 19, Color(0.95, 0.93, 0.9))
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	l.custom_minimum_size = Vector2(820, 0)
+	l.custom_minimum_size = Vector2(370, 0)
 	v.add_child(l)
-	var l2 := UI.label("Press %s to use it.  You start with 1 charge and can hold 2.  It recharges over time, and every kill adds a charge instantly." % _sp_key(), 19, Color(0.6, 1, 0.65), true)
+	var l2 := UI.label("[%s] Activate  •  2 charges max\nRecharge over time or with a kill." % _sp_key(), 19, Color(0.6, 1, 0.65), true)
 	l2.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	l2.custom_minimum_size = Vector2(820, 0)
+	l2.custom_minimum_size = Vector2(370, 0)
 	v.add_child(l2)
 	var tw := p.create_tween()
 	tw.tween_interval(9.0)
@@ -423,6 +426,11 @@ func _top() -> void:
 	stage_lbl = UI.label(M.level.name, 18, Color(0.85, 0.75, 0.6), true)
 	stage_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(stage_lbl)
+	# Temporarily use the arena name slot so alerts never cover the car.
+	missile_lbl = UI.label("", 22, Color(1, 0.32, 0.22), true, 4)
+	missile_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	missile_lbl.hide()
+	v.add_child(missile_lbl)
 	enemies_lbl = UI.label("", 30, Color(1, 0.45, 0.2), true, 4)
 	enemies_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(enemies_lbl)
