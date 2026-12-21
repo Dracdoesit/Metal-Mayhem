@@ -620,14 +620,14 @@ func _tick_status(dt: float) -> void:
 	energy = minf(100.0, energy + 6.0 * dt)
 	if sig.n < sig.max:
 		sig.t += dt
-		if sig.t >= 16.0 * (Game.special_mul() if is_player else 1.0):
+		if sig.t >= 16.0 * (Game.special_mul() if is_player else 1.0) * pow(0.8, int(upgrades.get("capacitor", 0))):
 			sig.t = 0.0
 			sig.n += 1
 	sig_boost_t = maxf(0.0, sig_boost_t - dt)
 	reactive_cd = maxf(0.0, reactive_cd - dt)
 	if burn > 0.0:
 		burn -= dt
-		take_damage(9.0 * dt, burn_by, "burn", false)
+		take_damage(9.0 * dt, burn_by if is_instance_valid(burn_by) else null, "burn", false)
 
 func _process(dt: float) -> void:
 	# visual state
@@ -706,6 +706,8 @@ func take_damage(amount: float, source, kind := "", flash := true) -> void:
 		amount *= Game.diff().dmg
 	if source is Car and source.cloak > 0.0 and kind == "mg":
 		amount *= 2.0
+	if source is Car and source.dmg_mul != 1.0 and kind not in ["burn", "lava", "wall"]:
+		amount *= source.dmg_mul
 	if source is Car and not source.perks.is_empty():
 		if source.sig_boost_t > 0.0 and kind not in ["mg", "ram", "burn", "lava", "wall"]:
 			amount *= 1.5
@@ -801,6 +803,8 @@ static func _ram_knock(attacker: Car, target: Car, dir: Vector3, push: float) ->
 var crash_dent := 0.0
 ## Passive perks (player, Endless Mayhem) and their timers.
 var perks: Array = []
+var upgrades := {}      # Endless Mayhem stacking upgrades: id -> level
+var dmg_mul := 1.0
 var sig_boost_t := 0.0
 var reactive_cd := 0.0
 var _scorch_t := 0.0
