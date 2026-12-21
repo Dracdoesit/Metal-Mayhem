@@ -1803,7 +1803,9 @@ func _endless_spawn() -> void:
 	var hp: float = D.hp * (1.0 + 0.12 * (e_wave - 1))
 	var pos := _endless_spawn_pos()
 	if e_boss_key != "":
-		var b := _spawn(e_boss_key, false, pos, D.boss * (1.0 + 0.12 * (e_wave - 1)))
+		# the first boss is a lighter version; later bosses grow slower than the field
+		var bmul: float = 0.6 if e_wave == 4 else 0.8 * (1.0 + 0.08 * (e_wave - 1))
+		var b := _spawn(e_boss_key, false, pos, D.boss * bmul)
 		boss = b
 		hud.show_boss(b)
 		hud.big("%s ENTERS THE ARENA" % b.def.car.to_upper(), 2.0)
@@ -1883,7 +1885,11 @@ func _endless_pick(id: String) -> void:
 	e_wave += 1
 	if e_wave % 4 == 0:
 		e_boss_key = "dreadnought" if e_wave == 4 else "warden"
-		e_queue = 3
+		# boss plus one escort at wave 4, two later; the pit crew patches you up first
+		e_queue = 2 if e_wave == 4 else 3
+		player.hp = minf(player.max_hp, player.hp + player.max_hp * 0.4)
+		player.weapons["power"] = int(player.weapons.get("power", 0)) + 1
+		hud.toast("BOSS WAVE: ARMOR PATCHED  +1 POWER MISSILE")
 	else:
 		e_queue = 2 + e_wave
 	e_spawn_t = 2.0

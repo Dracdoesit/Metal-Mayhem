@@ -886,6 +886,7 @@ func _layout_assign(grid: Array) -> void:
 
 func _layout_features(grid: Array) -> void:
 	_carve(grid)
+	_landmark(grid)
 	match _layout():
 		"harbor": _harbor(grid)
 		"snowfield": _snowfield(grid)
@@ -1216,8 +1217,18 @@ func _pyramid(b: Dictionary) -> void:
 	for t in tiers:
 		_tier(c, t[0], t[0], t[1], 4.0, 10.0, stone, [0, 1, 2, 3], 10.0)
 	var top := c + Vector3(0, 12.0, 0)
-	_deco(MK.torus(3.0, 3.6), MK.glow(Color(1.0, 0.8, 0.2), 5.0), top + Vector3(0, 0.3, 0))
-	_light(top + Vector3(0, 3, 0), Color(1.0, 0.8, 0.3), 5.0, 30.0)
+	# the crown itself: a gold band with eight points and jewels, big enough to see from anywhere
+	var gold := MK.surf(Color(0.85, 0.62, 0.15), {"metallic": 1.0, "roughness": 0.22, "grime": 0.15, "edge_wear": 0.2})
+	_deco(MK.torus(7.0, 8.2), gold, top + Vector3(0, 4.0, 0), Vector3.ZERO, true)
+	_deco(MK.torus(7.0, 8.0), gold, top + Vector3(0, 0.6, 0), Vector3.ZERO, true)
+	for k in 8:
+		var a := TAU * k / 8.0
+		var pp := top + Vector3(sin(a) * 7.6, 0, cos(a) * 7.6)
+		_deco(MK.cyl(0.0, 1.1, 7.0, 6), gold, pp + Vector3(0, 7.5, 0), Vector3.ZERO, true)
+		_deco(MK.box(Vector3(0.6, 3.6, 0.6)), gold, pp + Vector3(0, 2.3, 0))
+		_deco(MK.sphere(0.7), MK.glow(Color(0.9, 0.1, 0.3) if k % 2 == 0 else Color(0.2, 0.5, 1.0), 4.0), pp + Vector3(0, 4.0, 0) + Vector3(sin(a), 0, cos(a)) * 0.9)
+	_light(top + Vector3(0, 6, 0), Color(1.0, 0.8, 0.3), 6.0, 40.0)
+	landmark_pos = c
 	_pad(top + Vector3(0, 0.05, 0), ["power"])
 
 ## Nav and spawn points must not sit in deep water or lava.
@@ -1237,3 +1248,182 @@ func _drop_hazard_points() -> void:
 			kh.append(spawn_heads[k])
 	spawns = ks
 	spawn_heads = kh
+
+
+# ---------------------------------------------------------------- landmarks
+## One unique landmark per map, big enough to steer by from anywhere in the arena.
+var landmark_pos := Vector3.ZERO
+
+func _landmark(grid: Array) -> void:
+	match _layout():
+		"harbor": _lighthouse()
+		"snowfield": _ski_lift()
+		"desert":
+			_rock_arch()
+			_water_tower(grid)
+		"elevated": _holo_pylon()
+		"factory": _blast_furnace()
+		"river": _crucible()
+
+func _void_nearest(p: Vector3) -> Rect2:
+	var best := Rect2()
+	var bd := 1e9
+	for r in _void_rects:
+		var d: float = (r.get_center() - Vector2(p.x, p.z)).length()
+		if d < bd:
+			bd = d
+			best = r
+	return best
+
+func _lighthouse() -> void:
+	# out in the sea at the strip's far end, past the quays
+	var r := _void_nearest(Vector3(S * 0.95, 0, 0.42 * sin(2.6 * 0.95) * S + S * 0.45))
+	var c := Vector3(r.get_center().x, 0, r.get_center().y)
+	var white := MK.surf(Color(0.92, 0.9, 0.86), {"roughness": 0.5, "grime": 0.3})
+	var red := MK.surf(Color(0.7, 0.06, 0.05), {"roughness": 0.5, "grime": 0.3})
+	_box(Vector3(12.0, 2.0, 12.0), c, _mat("sidewalk"))
+	for k in 6:
+		var r0 := 3.6 - k * 0.35
+		_deco(MK.cyl(r0 - 0.35, r0, 6.0, 20), white if k % 2 == 0 else red, c + Vector3(0, 2.0 + k * 6.0 + 3.0, 0), Vector3.ZERO, true)
+	_deco(MK.cyl(2.0, 2.0, 3.0, 16), MK.cabin_glass(), c + Vector3(0, 39.5, 0))
+	_deco(MK.sphere(1.3), MK.glow(Color(1.0, 0.9, 0.6), 9.0), c + Vector3(0, 39.5, 0))
+	_deco(MK.cyl(0.2, 2.6, 2.0, 16), red, c + Vector3(0, 42.0, 0))
+	_light(c + Vector3(0, 39.5, 0), Color(1.0, 0.9, 0.6), 8.0, 90.0)
+	landmark_pos = c
+
+func _ski_lift() -> void:
+	# from the bowl's rim down to the frozen lake: pylons, a cable and hanging chairs
+	var a := 0.7
+	var p0 := Vector3(sin(a), 0, cos(a)) * S * 0.92
+	var p1 := Vector3(sin(a), 0, cos(a)) * S * 0.38
+	var h0 := 34.0
+	var h1 := 12.0
+	var steel := _mat("metal")
+	var n := 6
+	var tops: Array = []
+	for k in n:
+		var t := float(k) / (n - 1)
+		var pp := p0.lerp(p1, t)
+		var h := lerpf(h0, h1, t)
+		_box(Vector3(1.0, h, 1.0), pp, steel)
+		_deco(MK.box(Vector3(6.0, 0.5, 0.6)), steel, pp + Vector3(0, h, 0), Vector3(0, a, 0))
+		tops.append(pp + Vector3(0, h, 0))
+	var cable := MK.metal(Color(0.1, 0.1, 0.1), 0.5)
+	for k in n - 1:
+		for side in [-2.6, 2.6]:
+			var o := Vector3(cos(a) * side, 0, -sin(a) * side)
+			var q0: Vector3 = tops[k] + o
+			var q1: Vector3 = tops[k + 1] + o
+			var mid := (q0 + q1) / 2.0
+			var len := q0.distance_to(q1)
+			var mi := MK.add(A, MK.box(Vector3(0.12, 0.12, len)), cable, mid)
+			mi.look_at_from_position(mid, q1, Vector3.UP)
+			# a chair every few metres
+			for c2 in int(len / 14.0):
+				var cp := q0.lerp(q1, (c2 + 0.5) / maxf(1.0, int(len / 14.0)))
+				_deco(MK.box(Vector3(0.1, 2.2, 0.1)), cable, cp - Vector3(0, 1.1, 0))
+				_deco(MK.box(Vector3(1.6, 0.25, 0.9)), MK.auto_paint(Color(0.85, 0.1, 0.1)), cp - Vector3(0, 2.3, 0))
+	# the station on the rim
+	_box(Vector3(14.0, 8.0, 10.0), p0 - Vector3(sin(a), 0, cos(a)) * 6.0, _mat("facade", _palette()))
+	landmark_pos = p0.lerp(p1, 0.5)
+
+func _rock_arch() -> void:
+	# a natural stone arch spanning the canyon
+	var p := Vector3(-0.35, 0, -0.2) * S
+	var d := Vector3(0.75, 0, 0.35).normalized()
+	var perp := Vector3(-d.z, 0, d.x)
+	var e0 := p
+	var e1 := p
+	for k in 60:
+		if in_void(e0):
+			break
+		e0 -= perp * 3.0
+	for k in 60:
+		if in_void(e1):
+			break
+		e1 += perp * 3.0
+	var span := e0.distance_to(e1)
+	landmark_pos = (e0 + e1) / 2.0
+	var mid := (e0 + e1) / 2.0
+	var a := atan2(perp.x, perp.z)
+	var rock := _rock_mat()
+	var top_y := 30.0
+	for e in [e0, e1]:
+		_box(Vector3(10.0, top_y + 6.0, 10.0), e, rock)
+	# the arch: stepped blocks rising to the crown
+	for k in 7:
+		var t := (k + 0.5) / 7.0
+		var y := top_y + sin(t * PI) * 4.0
+		var pp := e0.lerp(e1, t)
+		MK.add(A, MK.box(Vector3(9.0, 5.0, span / 7.0 + 1.5)), rock, Vector3(pp.x, y + 2.5, pp.z), Vector3(0, a, 0), Vector3.ONE, true)
+
+func _water_tower(grid: Array) -> void:
+	var best = null
+	for b in grid:
+		if b.type in ["lot", "park", "hall"] and (best == null or b.c.length() < best.c.length()):
+			best = b
+	if best == null:
+		return
+	var c: Vector3 = best.c + Vector3(best.hx * 0.45, 0, best.hz * 0.45)
+	var steel := _mat("metal")
+	for sx in [-1, 1]:
+		for sz in [-1, 1]:
+			_box(Vector3(0.7, 16.0, 0.7), c + Vector3(sx * 3.2, 0, sz * 3.2), steel)
+	var tank := MK.surf(Color(0.62, 0.55, 0.45), {"metallic": 0.6, "roughness": 0.55, "grime": 0.8, "edge_wear": 0.5})
+	_deco(MK.cyl(5.0, 5.0, 7.0, 24), tank, c + Vector3(0, 19.5, 0), Vector3.ZERO, true)
+	_deco(MK.cyl(0.0, 5.4, 2.5, 24), tank, c + Vector3(0, 24.2, 0), Vector3.ZERO, true)
+	_deco(MK.box(Vector3(10.4, 1.4, 0.2)), MK.auto_paint(Color(0.8, 0.25, 0.1)), c + Vector3(0, 19.5, 5.05))
+
+func _holo_pylon() -> void:
+	var c := Vector3.ZERO
+	var dark := _mat("metal")
+	_box(Vector3(8.0, 3.0, 8.0), c, dark)
+	_deco(MK.cyl(1.6, 2.6, 70.0, 12), dark, c + Vector3(0, 38.0, 0), Vector3.ZERO, true)
+	var cols := [Color(1.0, 0.15, 0.8), Color(0.1, 0.9, 1.0), Color(0.6, 0.3, 1.0)]
+	for k in 7:
+		var y := 10.0 + k * 9.0
+		_deco(MK.torus(4.0 + (k % 2) * 1.5, 4.5 + (k % 2) * 1.5), MK.glow(cols[k % 3], 6.0), c + Vector3(0, y, 0))
+	_deco(MK.sphere(3.0), MK.glow(Color(1.0, 0.3, 0.9), 8.0), c + Vector3(0, 75.0, 0))
+	_light(c + Vector3(0, 12, 0), Color(1.0, 0.25, 0.85), 7.0, 60.0)
+	_light(c + Vector3(0, 70, 0), Color(0.3, 0.9, 1.0), 6.0, 90.0)
+	landmark_pos = c
+
+func _blast_furnace() -> void:
+	var r := _void_nearest(Vector3(S * 0.45, 0, S * 0.45))
+	var c := Vector3(r.get_center().x, 0, r.get_center().y)
+	var c2 := c.move_toward(Vector3.ZERO, minf(r.size.x, r.size.y) * 0.25)
+	var iron := MK.surf(Color(0.2, 0.17, 0.15), {"metallic": 0.8, "roughness": 0.6, "grime": 0.9, "edge_wear": 0.6, "panel": 1.0})
+	_deco(MK.cyl(9.0, 11.0, 30.0, 24), iron, c2 + Vector3(0, 15.0, 0), Vector3.ZERO, true)
+	_deco(MK.cyl(6.0, 9.0, 14.0, 24), iron, c2 + Vector3(0, 37.0, 0), Vector3.ZERO, true)
+	_deco(MK.cyl(3.0, 3.0, 22.0, 16), iron, c2 + Vector3(0, 55.0, 0), Vector3.ZERO, true)
+	for k in 3:
+		_deco(MK.torus(9.2 - k * 1.2, 9.8 - k * 1.2), MK.glow(Color(1.0, 0.4, 0.08), 3.0), c2 + Vector3(0, 8.0 + k * 10.0, 0))
+	_deco(MK.cyl(3.2, 3.2, 1.0, 16), MK.glow(Color(1.0, 0.5, 0.1), 6.0), c2 + Vector3(0, 66.0, 0))
+	_light(c2 + Vector3(0, 10, 0), Color(1.0, 0.45, 0.1), 8.0, 70.0)
+	landmark_pos = c2
+	var smoke := FX.particles("smoke", 24, 4.0, "mix", FX.tex_puff(), 6.0)
+	smoke.position = c2 + Vector3(0, 67.0, 0)
+	smoke.emitting = true
+	A.add_child(smoke)
+
+func _crucible() -> void:
+	# a giant ladle on a gantry, tipped over the river and pouring molten metal into it
+	var m := zs.size()
+	var z := zs[m / 2]
+	var c := Vector3(0, 0, z)
+	var steel := MK.surf(Color(0.85, 0.5, 0.08), {"metallic": 0.7, "roughness": 0.5, "grime": 0.6, "edge_wear": 0.6})
+	for s in [-1, 1]:
+		_box(Vector3(2.0, 28.0, 2.0), c + Vector3(s * 14.0, 0, -10.0), steel)
+		_box(Vector3(2.0, 28.0, 2.0), c + Vector3(s * 14.0, 0, 10.0), steel)
+		_deco(MK.box(Vector3(2.0, 2.0, 22.0)), steel, c + Vector3(s * 14.0, 28.0, 0))
+	_deco(MK.box(Vector3(30.0, 2.0, 2.0)), steel, c + Vector3(0, 28.0, 0))
+	var iron := MK.surf(Color(0.16, 0.13, 0.12), {"metallic": 0.85, "roughness": 0.5, "grime": 0.8, "edge_wear": 0.5})
+	MK.add(A, MK.cyl(6.0, 4.5, 8.0, 24), iron, c + Vector3(0, 20.0, -3.0), Vector3(0.6, 0, 0), Vector3.ONE, true)
+	MK.add(A, MK.cyl(5.6, 5.6, 0.5, 24), MK.glow(Color(1.0, 0.45, 0.05), 6.0), c + Vector3(0, 23.6, -0.6), Vector3(0.6, 0, 0), Vector3.ONE, false)
+	_deco(MK.cyl(1.4, 2.2, 19.0, 12), MK.glow(Color(1.0, 0.5, 0.08), 7.0), c + Vector3(0, 10.0, 2.0))
+	_light(c + Vector3(0, 6, 2), Color(1.0, 0.45, 0.1), 9.0, 50.0)
+	landmark_pos = c
+	var sp := FX.flames(2.0)
+	sp.position = c + Vector3(0, 0.6, 2.0)
+	sp.emitting = true
+	A.add_child(sp)

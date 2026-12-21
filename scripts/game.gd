@@ -237,6 +237,46 @@ func mastery_update(dk: String, win: bool, st: Dictionary) -> Array:
 			got.append(f)
 	return got
 
+## Garage paints. STOCK is each car's own colour; the starters are free; EMBER and CHROME
+## come from Endless Mayhem (waves 5 and 10) and GOLD from finishing all five mastery feats.
+const PAINTS := {
+	"STOCK": {"color": null, "how": ""},
+	"CRIMSON": {"color": Color(0.62, 0.04, 0.05), "how": ""},
+	"COBALT": {"color": Color(0.06, 0.2, 0.65), "how": ""},
+	"GRAPHITE": {"color": Color(0.11, 0.11, 0.12), "how": ""},
+	"ARCTIC": {"color": Color(0.86, 0.88, 0.9), "how": ""},
+	"EMBER": {"color": Color(0.95, 0.32, 0.04), "how": "Reach wave 5 in Endless Mayhem"},
+	"CHROME": {"color": Color(0.78, 0.8, 0.84), "how": "Reach wave 10 in Endless Mayhem"},
+	"GOLD": {"color": Color(0.85, 0.62, 0.12), "how": "Finish all 5 mastery feats"},
+}
+
+func paint_unlocked(dk: String, p: String) -> bool:
+	if PAINTS[p].how == "":
+		return true
+	if p == "GOLD":
+		return mastery(dk).done.size() >= FEATS.size()
+	return p in profile.get("paints", {}).get(dk, [])
+
+func paint_of(dk: String) -> String:
+	var p: String = profile.get("paint_sel", {}).get(dk, "STOCK")
+	return p if PAINTS.has(p) and paint_unlocked(dk, p) else "STOCK"
+
+func set_paint(dk: String, p: String) -> void:
+	if not profile.has("paint_sel"):
+		profile["paint_sel"] = {}
+	profile.paint_sel[dk] = p
+	save()
+
+## The car definition with the player's chosen paint applied.
+func painted_def(dk: String) -> Dictionary:
+	var d: Dictionary = Data.car_def(dk)
+	var p := paint_of(dk)
+	if p == "STOCK":
+		return d
+	var dd := d.duplicate()
+	dd.color = PAINTS[p].color
+	return dd
+
 ## Endless Mayhem: keeps the best wave per driver; returns the name of a paint unlocked
 ## by reaching wave 5 or 10 for the first time, or "".
 const WAVE_PAINTS := {5: "EMBER", 10: "CHROME"}
