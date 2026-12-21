@@ -3,7 +3,24 @@ extends Node
 
 const SAVE_PATH := "user://metal_mayhem.save"
 
-var settings := {"diff": "normal", "gfx": "medium", "dynres": true, "music": 0.7, "sfx": 0.9, "muted": false}
+var settings := {"diff": "normal", "gfx": "medium", "dynres": true, "music": 0.7, "sfx": 0.9, "muted": false,
+	"handling": "arcade", "steer_sens": 1.0, "cam_dist": 1.0, "aim_assist": "normal"}
+
+## Handling presets for the player's car (AI cars always use arcade).
+## grip: sideways tire assist. yaw: how hard the car follows the wheel. roll: anti-roll.
+## rate: how fast the wheel turns. drift: handbrake rotation. slide: grip kept in a drift.
+const HANDLING := {
+	"beginner": {"grip": 1.9, "yaw": 2.6, "roll": 8.0, "rate": 4.5, "drift": 6.0, "slide": 0.8, "hint": "steady and forgiving, hard to spin"},
+	"arcade": {"grip": 1.2, "yaw": 2.2, "roll": 4.5, "rate": 6.0, "drift": 7.5, "slide": 0.6, "hint": "the default balance"},
+	"expert": {"grip": 0.75, "yaw": 1.6, "roll": 3.0, "rate": 8.0, "drift": 9.5, "slide": 0.35, "hint": "loose rear, long drifts, full control"},
+}
+const HANDLING_ORDER := ["beginner", "arcade", "expert"]
+## Gun lock-on cone in radians for each aim assist level.
+const AIM_CONE := {"off": 0.06, "low": 0.18, "normal": 0.3, "high": 0.5}
+const AIM_ORDER := ["off", "low", "normal", "high"]
+
+func handling() -> Dictionary:
+	return HANDLING.get(settings.get("handling", "arcade"), HANDLING.arcade)
 
 ## Graphics presets: the height the 3D view is rendered at, before upscaling to the screen.
 const GFX_TARGET := {"low": 720, "medium": 1080, "high": 1440, "ultra": 2160}

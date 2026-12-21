@@ -936,6 +936,38 @@ func _settings() -> void:
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 		_settings())
 	v.add_child(fs)
+	var hp: Dictionary = Game.HANDLING[s.get("handling", "arcade")]
+	var bh := UI.button("HANDLING: %s (%s)" % [str(s.get("handling", "arcade")).to_upper(), hp.hint], 22)
+	bh.pressed.connect(func():
+		var o: Array = Game.HANDLING_ORDER
+		s.handling = o[(o.find(s.get("handling", "arcade")) + 1) % o.size()]
+		Game.save()
+		_settings())
+	v.add_child(bh)
+	var ba := UI.button("AIM ASSIST: " + str(s.get("aim_assist", "normal")).to_upper(), 22)
+	ba.pressed.connect(func():
+		var o: Array = Game.AIM_ORDER
+		s.aim_assist = o[(o.find(s.get("aim_assist", "normal")) + 1) % o.size()]
+		Game.save()
+		_settings())
+	v.add_child(ba)
+	for k in [["steer_sens", "STEERING", 0.6, 1.5], ["cam_dist", "CAMERA DISTANCE", 0.75, 1.5]]:
+		var h := HBoxContainer.new()
+		var lb := UI.label(k[1], 22, Color(0.85, 0.85, 0.85), true)
+		lb.custom_minimum_size = Vector2(230, 0)
+		h.add_child(lb)
+		var sl := HSlider.new()
+		sl.min_value = k[2]
+		sl.max_value = k[3]
+		sl.step = 0.05
+		sl.value = float(s.get(k[0], 1.0))
+		sl.custom_minimum_size = Vector2(300, 30)
+		var key: String = k[0]
+		sl.value_changed.connect(func(val):
+			s[key] = val
+			Game.save())
+		h.add_child(sl)
+		v.add_child(h)
 	for k in ["music", "sfx"]:
 		var h := HBoxContainer.new()
 		var lb := UI.label(k.to_upper() + " VOLUME", 22, Color(0.85, 0.85, 0.85), true)
@@ -956,7 +988,7 @@ func _settings() -> void:
 	var bk := UI.button("CONTROLS: CHANGE KEYS", 26)
 	bk.pressed.connect(func(): Sfx.play("click"); _remap())
 	v.add_child(bk)
-	v.add_child(UI.label("Graphics: HIGH for Apple Silicon Macs, MEDIUM or LOW for older Intel Macs.", 17, Color(0.7, 0.7, 0.7)))
+	v.add_child(UI.label("Graphics: LOW suits a base M1/M2 MacBook, HIGH or ULTRA a Pro/Max chip or a gaming PC.", 17, Color(0.7, 0.7, 0.7)))
 	var back := _back_button(_title)
 	v.add_child(back)
 	bd.grab_focus()
@@ -1530,6 +1562,13 @@ func _car_views(out_dir: String) -> void:
 		var d := Data.car_def(k)
 		var b := CarModels.build(d.style, d)
 		root.add_child(b.root)
+		if OS.has_environment("MM_DENT"):
+			# test hook: show the body fully dented
+			var copies := {}
+			for mi in b.root.find_children("*", "MeshInstance3D", true, false):
+				MK.damage_material(mi, copies)
+			for m in copies.values():
+				m.set_shader_parameter("dent", float(OS.get_environment("MM_DENT")))
 		for w in b.wheels:
 			var wm := CarModels.wheel_mesh(w.r, w.w, w.style)
 			wm.position = w.pos
