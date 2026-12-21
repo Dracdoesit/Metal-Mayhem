@@ -495,8 +495,71 @@ func _pause_menu() -> void:
 	var help := UI.label(Controls.text(), 16, Color(0.8, 0.8, 0.8))
 	v.add_child(help)
 
+## Endless Mayhem perk draft: the match is paused; picking a card resumes it.
+var draft_box: Control
+
+func show_draft(next_wave: int, cards: Array, cb: Callable) -> void:
+	if draft_box:
+		draft_box.queue_free()
+	draft_box = UI.full(ColorRect.new())
+	(draft_box as ColorRect).color = Color(0, 0, 0, 0.7)
+	root.add_child(draft_box)
+	var c := CenterContainer.new()
+	UI.full(c)
+	draft_box.add_child(c)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 18)
+	c.add_child(v)
+	var t := UI.label("CHOOSE A PERK", 64, Color(1, 0.55, 0.12), true, 10)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(t)
+	var sub := UI.label("WAVE %d IS COMING%s" % [next_wave, "  ·  BOSS WAVE" if next_wave % 4 == 0 else ""], 26, Color(1, 0.35, 0.25) if next_wave % 4 == 0 else Color(0.85, 0.85, 0.85), true)
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(sub)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 16)
+	v.add_child(row)
+	var first: Button
+	for i in cards.size():
+		var cd: Dictionary = cards[i]
+		var b := UI.button("%d\n%s\n\n%s" % [i + 1, cd.name, cd.desc], 20)
+		b.custom_minimum_size = Vector2(300, 220)
+		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		if cd.id == "repair":
+			b.add_theme_stylebox_override("normal", UI.panel_style(Color(0.05, 0.12, 0.06, 0.95), Color(0.4, 0.9, 0.4), 2))
+		var id: String = cd.id
+		b.pressed.connect(func():
+			Sfx.play("select")
+			draft_box.queue_free()
+			draft_box = null
+			cb.call(id))
+		row.add_child(b)
+		if first == null:
+			first = b
+	var hint := UI.label("Click a card or press 1–%d" % cards.size(), 18, Color(0.7, 0.7, 0.7))
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(hint)
+	first.grab_focus()
+	draft_box.set_meta("buttons", row.get_children())
+
+func _draft_key(e: InputEvent) -> bool:
+	if draft_box == null or not (e is InputEventKey) or not e.pressed or e.echo:
+		return false
+	var k: int = e.keycode - KEY_1
+	var bs: Array = draft_box.get_meta("buttons")
+	if k >= 0 and k < bs.size():
+		get_viewport().set_input_as_handled()
+		(bs[k] as Button).pressed.emit()
+		return true
+	return false
+
 ## Esc while paused: the match itself is frozen, so the HUD (which keeps running) resumes it.
 func _unhandled_input(e: InputEvent) -> void:
+	if _draft_key(e):
+		return
+	if draft_box != null:
+		return
 	if get_tree().paused and e.is_action_pressed("pause") and M and M.state != "end":
 		get_viewport().set_input_as_handled()
 		M._resume()
@@ -566,6 +629,9 @@ func tick(dt: float) -> void:
 				lines.append("%d. %s   %d" % [rank, e[1].to_upper().substr(0, 12), e[2]] + ("  ◄" if e[0] == Net.me() else ""))
 				rank += 1
 			board_lbl.text = "\n".join(lines)
+	elif M.endless:
+		var here: int = M.enemies_left()
+		enemies_lbl.text = "WAVE %d  ·  %d LEFT" % [M.e_wave, here + M.e_queue] + ("  ·  BOSS" if M.boss and not M.boss.dead else "")
 	elif not M.mission.is_empty():
 		enemies_lbl.text = M.objective_text()
 	else:

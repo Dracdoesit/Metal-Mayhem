@@ -100,6 +100,18 @@ const PROJ := {
 	"shell": {"spd": 95.0, "max": 95.0, "turn": 0.0, "dmg": 24.0, "splash": 9.0, "life": 2.0, "home": false, "size": 1.3, "col": Color("ff7a30")},
 }
 
+## Passive perks, drafted between Endless Mayhem waves.
+const PERKS := {
+	"vampire": {"name": "VAMPIRE BUMPER", "desc": "Rams heal you for 35% of the damage they deal."},
+	"scorched": {"name": "SCORCHED TIRES", "desc": "Drifts longer than 1 second leave a trail of fire."},
+	"overcharged": {"name": "OVERCHARGED CORE", "desc": "Special holds 1 charge, but hits 50% harder and wider."},
+	"salvage": {"name": "SALVAGE MAGNET", "desc": "Your kills drop armor and a missile pack."},
+	"hot_barrels": {"name": "HOT BARRELS", "desc": "2 seconds of gunfire on one car sets it on fire."},
+	"nitro": {"name": "NITRO SURGE", "desc": "Turbo refills twice as fast, rams hit 35% harder."},
+	"reactive": {"name": "REACTIVE ARMOR", "desc": "A hit over 30 fires a shockwave and a 2 s shield (12 s cooldown)."},
+	"grudge": {"name": "GRUDGE MATCH", "desc": "+40% damage to your nemesis; every kill refills turbo."},
+}
+
 const COMBOS := [
 	{"seq": "IIK", "cost": 35, "name": "FREEZE BLAST", "id": "freeze"},
 	{"seq": "JLJ", "cost": 50, "name": "SHIELD", "id": "shield"},

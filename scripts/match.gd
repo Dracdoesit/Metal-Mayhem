@@ -114,7 +114,9 @@ func setup(lvl: String, player_key: String, foe_keys: Array, boss_key := "") -> 
 		var oi: int = order[idx]
 		idx += 1
 		_spawn(k, false, sp[oi], D.hp, arena.spawn_heads[oi])
-	if Game.mode == "mission":
+	if Game.mode == "endless":
+		endless = true
+	elif Game.mode == "mission":
 		_mission_setup(player_key, D)
 	# district arenas: extra waves roll in from the streets as the field thins out
 	elif arena.district and boss_key == "" and Game.mode != "online":
@@ -393,7 +395,10 @@ func _physics_process(dt: float) -> void:
 	if Net.online and player:
 		Net.tick(player)
 	if state == "play":
-		_reinforcements(dt)
+		if endless:
+			_endless_tick(dt)
+		else:
+			_reinforcements(dt)
 		_check_end()
 
 func _player_input() -> void:
@@ -975,7 +980,7 @@ func _update_fires(dt: float) -> void:
 			f.node.queue_free()
 			continue
 		for c in cars:
-			if c.dead:
+			if c.dead or (f.get("safe", false) and c == f.owner):
 				continue
 			if Vector2(c.global_position.x - f.pos.x, c.global_position.z - f.pos.z).length() < f.r:
 				c.take_damage(16.0 * dt, f.owner, "fire", false)
@@ -984,23 +989,24 @@ func _update_fires(dt: float) -> void:
 		keep.append(f)
 	fires = keep
 
-func make_fire(pos: Vector3, r: float, life: float, owner: Car) -> void:
+func make_fire(pos: Vector3, r: float, life: float, owner: Car, safe_owner := false, lite := false) -> void:
 	var n := Node3D.new()
 	add_child(n)
 	n.global_position = pos
-	for i in 3:
+	for i in (1 if lite else 3):
 		var fl := FX.flames(1.6)
 		fl.amount = 22
 		fl.position = Vector3(randf_range(-r, r) * 0.5, 0.3, randf_range(-r, r) * 0.5)
 		fl.emitting = true
 		n.add_child(fl)
-	var l := OmniLight3D.new()
-	l.light_color = Color(1, 0.45, 0.1)
-	l.light_energy = 5.0
-	l.omni_range = r * 2.5
-	l.position = Vector3(0, 2, 0)
-	n.add_child(l)
-	fires.append({"pos": pos, "r": r, "t": life, "owner": owner, "node": n})
+	if not lite:
+		var l := OmniLight3D.new()
+		l.light_color = Color(1, 0.45, 0.1)
+		l.light_energy = 5.0
+		l.omni_range = r * 2.5
+		l.position = Vector3(0, 2, 0)
+		n.add_child(l)
+	fires.append({"pos": pos, "r": r, "t": life, "owner": owner, "node": n, "safe": safe_owner})
 
 func _flame(c: Car, dt: float) -> void:
 	var rng := 26.0 if not c.is_boss else 30.0
@@ -1069,6 +1075,8 @@ func projectile_hit(p: Projectile, pos: Vector3, direct: Car, collider) -> void:
 
 ## Splash damage, push, effects.
 func explode(pos: Vector3, radius: float, dmg: float, src, opts := {}) -> void:
+	if src is Car and src.sig_boost_t > 0.0:
+		radius *= 1.5
 	var size: float = opts.get("size", 1.0)
 	fx.explosion(pos, size)
 	Sfx.play("explode_big" if size >= 1.4 else "explode_small", pos, 2.0 if size >= 1.4 else 0.0)
@@ -1126,6 +1134,8 @@ func quake_blast(c: Car) -> void:
 			pr.take_hit(60.0, c)
 
 func signature(c: Car) -> void:
+	if c.has_perk("overcharged"):
+		c.sig_boost_t = 3.0
 	var f := c.forward()
 	match c.def.get("power", c.key):
 		"plow":
@@ -1540,6 +1550,14 @@ func on_car_died(c: Car, killer) -> void:
 	if not c.is_player and not c.puppet and not c.minion and not Net.online:
 		var loot := "health" if randf() < 0.35 else "weapon"
 		get_tree().create_timer(0.6, false).timeout.connect(func(): spawn_drop(c.global_position, loot))
+	if killer is Car and killer == player and not c.is_player:
+		if player.has_perk("salvage") and not Net.online:
+			var wp := c.global_position
+			get_tree().create_timer(0.7, false).timeout.connect(func():
+				spawn_drop(wp + Vector3(2, 0, 0), "health")
+				spawn_drop(wp - Vector3(2, 0, 0), "homing"))
+		if player.has_perk("grudge"):
+			player.boost = 100.0
 	if c == player and killer is Car and killer != c and not killer.is_boss:
 		nemesis = killer
 	if killer == player and c == nemesis:
@@ -1613,6 +1631,107 @@ func enemies_remaining() -> int:
 	for w in reinforce:
 		n += w
 	return n
+
+# ------------------------------------------------------------ Endless Mayhem
+## Waves without end: wave N brings 2+N cars (at most 6 on the field at once), each wave
+## 12% tougher, a boss with two escorts every 4th wave, and a perk draft between waves.
+var endless := false
+var e_wave := 1
+var e_queue := 0
+var e_spawn_t := 0.0
+var e_drafting := false
+var e_boss_key := ""
+var e_escort := false
+const E_FIELD_CAP := 6
+
+func _endless_tick(dt: float) -> void:
+	if e_drafting:
+		return
+	if e_queue > 0:
+		if enemies_left() < E_FIELD_CAP:
+			e_spawn_t -= dt
+			if e_spawn_t <= 0.0:
+				e_spawn_t = 1.2
+				e_queue -= 1
+				_endless_spawn()
+		return
+	if enemies_left() == 0:
+		_endless_cleared()
+
+func _endless_spawn() -> void:
+	var D: Dictionary = Game.diff()
+	var hp: float = D.hp * (1.0 + 0.12 * (e_wave - 1))
+	var pos := _endless_spawn_pos()
+	if e_boss_key != "":
+		var b := _spawn(e_boss_key, false, pos, D.boss * (1.0 + 0.12 * (e_wave - 1)))
+		boss = b
+		hud.show_boss(b)
+		hud.big("%s ENTERS THE ARENA" % b.def.car.to_upper(), 2.0)
+		Sfx.play("horn", null, 0.0, 0.8)
+		e_boss_key = ""
+	else:
+		var pool := Data.DRIVER_KEYS.duplicate()
+		pool.erase(player.key)
+		_spawn(pool.pick_random(), false, pos, hp)
+	fx.flash(pos + Vector3(0, 3, 0), Color(1, 0.6, 0.2), 8.0, 20.0)
+	hud.rebuild_targets()
+
+func _endless_spawn_pos() -> Vector3:
+	if arena.district:
+		var pts: Array = arena.district.nav.filter(func(q): return q.distance_to(player.global_position) > 70.0)
+		if pts.size() > 0:
+			return pts.pick_random()
+	var sp: Array = arena.spawn_points.filter(func(q): return q.distance_to(player.global_position) > 40.0)
+	return sp.pick_random() if sp.size() > 0 else arena.spawn_points.pick_random()
+
+func _endless_cleared() -> void:
+	e_drafting = true
+	var cleared := e_wave
+	st["wave"] = cleared
+	var unlock := Game.record_wave(player.key, cleared)
+	hud.big("WAVE %d CLEARED" % cleared, 1.6)
+	Sfx.play("pickup", null, 0.0, 0.8)
+	if unlock != "":
+		hud.toast("NEW PAINT UNLOCKED: " + unlock)
+	add_score(150 * cleared, "WAVE")
+	get_tree().create_timer(1.6, false).timeout.connect(func():
+		if state != "play" or player.dead:
+			e_drafting = false
+			return
+		var owned: Array = player.perks
+		var pool: Array = Data.PERKS.keys().filter(func(k): return not (k in owned))
+		pool.shuffle()
+		var cards := []
+		for k in pool.slice(0, 3):
+			cards.append({"id": k, "name": Data.PERKS[k].name, "desc": Data.PERKS[k].desc})
+		cards.append({"id": "repair", "name": "FIELD REPAIR", "desc": "+35% armor and a full missile rack."})
+		get_tree().paused = true
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		hud.show_draft(e_wave + 1, cards, _endless_pick))
+
+func _endless_pick(id: String) -> void:
+	get_tree().paused = false
+	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
+	if id == "repair":
+		player.hp = minf(player.max_hp, player.hp + player.max_hp * 0.35)
+		for w in ["homing", "fire", "power"]:
+			player.weapons[w] = maxi(int(player.weapons.get(w, 0)), int(Data.WEAPONS[w].ammo))
+	else:
+		player.perks.append(id)
+		if id == "overcharged":
+			player.sig.max = 1
+			player.sig.n = mini(player.sig.n, 1)
+		hud.toast(Data.PERKS[id].name)
+	e_wave += 1
+	if e_wave % 4 == 0:
+		e_boss_key = "dreadnought" if e_wave == 4 else "warden"
+		e_queue = 3
+	else:
+		e_queue = 2 + e_wave
+	e_spawn_t = 2.0
+	hud.big("WAVE %d" % e_wave, 2.0)
+	Sfx.play("horn", null, -2.0, 1.0)
+	e_drafting = false
 
 func _reinforcements(dt: float) -> void:
 	if reinforce.is_empty():
@@ -1844,6 +1963,8 @@ func _check_end() -> void:
 		return
 	if player.dead:
 		_end("lose")
+	elif endless:
+		return
 	elif not mission.is_empty():
 		_mission_check()
 	elif enemies_left() == 0 and reinforce.is_empty() and wave_t < 0.0:

@@ -454,7 +454,7 @@ func _physics_process(dt: float) -> void:
 	if boosting:
 		boost = maxf(0.0, boost - 26.0 * dt)
 	else:
-		boost = minf(100.0, boost + 7.0 * dt)
+		boost = minf(100.0, boost + 7.0 * dt * (2.0 if has_perk("nitro") else 1.0))
 	var zone_mul := 1.0
 	if zone_t == "cold":
 		zone_mul = 0.5
@@ -498,6 +498,13 @@ func _physics_process(dt: float) -> void:
 	var grip_mul := 0.45 if ice else 1.0
 	if not hand and drift_t > 1.2 and is_player and M:
 		M.drift_reward(self, drift_t)
+	if hand and drifting and drift_t > 1.0 and has_perk("scorched") and M:
+		_scorch_t -= dt
+		if _scorch_t <= 0.0:
+			_scorch_t = 0.25
+			var gp := global_position - forward() * 2.0
+			gp.y = M.arena.ground_height(gp.x, gp.z) + 0.1
+			M.make_fire(gp, 1.8, 2.5, self, true, true)
 	if not hand:
 		drift_t = 0.0
 	drifting = false
@@ -616,6 +623,8 @@ func _tick_status(dt: float) -> void:
 		if sig.t >= 16.0 * (Game.special_mul() if is_player else 1.0):
 			sig.t = 0.0
 			sig.n += 1
+	sig_boost_t = maxf(0.0, sig_boost_t - dt)
+	reactive_cd = maxf(0.0, reactive_cd - dt)
 	if burn > 0.0:
 		burn -= dt
 		take_damage(9.0 * dt, burn_by, "burn", false)
@@ -697,6 +706,25 @@ func take_damage(amount: float, source, kind := "", flash := true) -> void:
 		amount *= Game.diff().dmg
 	if source is Car and source.cloak > 0.0 and kind == "mg":
 		amount *= 2.0
+	if source is Car and not source.perks.is_empty():
+		if source.sig_boost_t > 0.0 and kind not in ["mg", "ram", "burn", "lava", "wall"]:
+			amount *= 1.5
+		if source.has_perk("grudge") and M and M.nemesis == self:
+			amount *= 1.4
+		if source.has_perk("hot_barrels") and kind == "mg":
+			var now := Time.get_ticks_msec() / 1000.0
+			var h: Array = source.mg_heat.get(get_instance_id(), [now, now])
+			if now - h[1] > 0.4:
+				h = [now, now]
+			h[1] = now
+			source.mg_heat[get_instance_id()] = h
+			if now - h[0] >= 2.0:
+				burn = maxf(burn, 3.0)
+				burn_by = source
+	if has_perk("reactive") and amount > 30.0 and reactive_cd <= 0.0 and M:
+		reactive_cd = 12.0
+		shield = maxf(shield, 2.0)
+		M.explode(center(), 9.0, 18.0, self, {"size": 1.2, "kind": "shock"})
 	hp -= amount
 	if is_player and OS.has_environment("MM_DEBUG"):
 		print("DMG ", snappedf(amount, 0.1), " ", kind, " from ", (source.key if source is Car else "env"), " hp=", int(hp))
@@ -771,6 +799,15 @@ static func _ram_knock(attacker: Car, target: Car, dir: Vector3, push: float) ->
 
 ## Extra panel denting from hard crashes, on top of the dents that follow armor loss.
 var crash_dent := 0.0
+## Passive perks (player, Endless Mayhem) and their timers.
+var perks: Array = []
+var sig_boost_t := 0.0
+var reactive_cd := 0.0
+var _scorch_t := 0.0
+var mg_heat := {}   # target instance id -> [first hit time, last hit time] for Hot Barrels
+
+func has_perk(p: String) -> bool:
+	return p in perks
 ## Set when a wreck's fire has burnt out.
 var wreck_out := false
 
@@ -854,8 +891,16 @@ func _on_body_entered(other: Node) -> void:
 			dmg_to_other *= 0.6
 		if other.is_boss and not is_boss:
 			dmg_to_other *= 0.5
+		if has_perk("nitro"):
+			dmg_to_other *= 1.35
+		if other.has_perk("nitro"):
+			dmg_to_me *= 1.35
 		other.take_damage(dmg_to_other, self, "ram")
 		take_damage(dmg_to_me, other, "ram")
+		if has_perk("vampire"):
+			hp = minf(max_hp, hp + dmg_to_other * 0.35)
+		if other.has_perk("vampire"):
+			other.hp = minf(other.max_hp, other.hp + dmg_to_me * 0.35)
 		# knockback, worked out the same way for both cars: each is thrown by the other's
 		# push, scaled by their weight ratio, so a heavy car on turbo throws a light one
 		_ram_knock(self, other, dir, my_push)
