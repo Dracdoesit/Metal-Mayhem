@@ -980,12 +980,13 @@ func _update_fires(dt: float) -> void:
 			f.node.queue_free()
 			continue
 		for c in cars:
-			if c.dead or (f.get("safe", false) and c == f.owner):
+			if c.dead or (f.get("safe", false) and is_instance_valid(f.owner) and c == f.owner):
 				continue
 			if Vector2(c.global_position.x - f.pos.x, c.global_position.z - f.pos.z).length() < f.r:
-				c.take_damage(16.0 * dt, f.owner, "fire", false)
+				var fo = f.owner if is_instance_valid(f.owner) else null
+				c.take_damage(16.0 * dt, fo, "fire", false)
 				c.burn = maxf(c.burn, 1.5)
-				c.burn_by = f.owner
+				c.burn_by = fo
 		keep.append(f)
 	fires = keep
 
@@ -1516,20 +1517,36 @@ func _burning_wreck(c: Car) -> void:
 	glow.position = Vector3(0, 1.5, 0)
 	glow.add_to_group("wreck_fx")
 	c.add_child(glow)
+	var wcb: WeakRef = weakref(c)
 	get_tree().create_timer(randf_range(1.6, 2.6), false).timeout.connect(func():
-		if is_instance_valid(c):
-			fx.explosion(c.center() + Vector3(0, 0.8, 0), 1.3, Color(1.0, 0.6, 0.2))
-			Sfx.play("explode_small", c.global_position, 2.0)
-			shake_at(c.global_position, 0.5, 45.0))
+		var cb: Variant = wcb.get_ref()
+		if cb:
+			fx.explosion(cb.center() + Vector3(0, 0.8, 0), 1.3, Color(1.0, 0.6, 0.2))
+			Sfx.play("explode_small", cb.global_position, 2.0)
+			shake_at(cb.global_position, 0.5, 45.0))
+	if endless and not c.is_player:
+		_wrecks.append(c)
+		var wr: WeakRef = weakref(c)
+		get_tree().create_timer(14.0, false).timeout.connect(func(): _clear_wreck(wr.get_ref()))
+		while _wrecks.size() > E_WRECK_CAP:
+			_clear_wreck(_wrecks[0])
+	var wc: WeakRef = weakref(c)
+	var wfl: WeakRef = weakref(fl)
+	var wsm: WeakRef = weakref(sm)
+	var wgl: WeakRef = weakref(glow)
 	get_tree().create_timer(9.0, false).timeout.connect(func():
-		if is_instance_valid(c):
-			c.wreck_out = true
-		if is_instance_valid(fl):
-			fl.emitting = false
-		if is_instance_valid(sm):
-			sm.emitting = false
-		if is_instance_valid(glow):
-			create_tween().tween_property(glow, "light_energy", 0.0, 2.0))
+		var c2: Variant = wc.get_ref()
+		var fl2: Variant = wfl.get_ref()
+		var sm2: Variant = wsm.get_ref()
+		var gl2: Variant = wgl.get_ref()
+		if c2:
+			c2.wreck_out = true
+		if fl2:
+			fl2.emitting = false
+		if sm2:
+			sm2.emitting = false
+		if gl2:
+			create_tween().tween_property(gl2, "light_energy", 0.0, 2.0))
 
 func on_car_died(c: Car, killer) -> void:
 	c.burst()
@@ -1549,7 +1566,8 @@ func on_car_died(c: Car, killer) -> void:
 	# wrecks spill what they were carrying
 	if not c.is_player and not c.puppet and not c.minion and not Net.online:
 		var loot := "health" if randf() < 0.35 else "weapon"
-		get_tree().create_timer(0.6, false).timeout.connect(func(): spawn_drop(c.global_position, loot))
+		var lp := c.global_position
+		get_tree().create_timer(0.6, false).timeout.connect(func(): spawn_drop(lp, loot))
 	if killer is Car and killer == player and not c.is_player:
 		if player.has_perk("salvage") and not Net.online:
 			var wp := c.global_position
@@ -1694,6 +1712,44 @@ var e_drafting := false
 var e_boss_key := ""
 var e_escort := false
 const E_FIELD_CAP := 6
+const E_WRECK_CAP := 6
+var _wrecks: Array = []
+## Endless Mayhem stacking upgrades, offered once the unique perks run low.
+const E_UPGRADES := {
+	"plating": {"name": "ARMOR PLATING", "desc": "+20% max armor, and repairs that much."},
+	"rounds": {"name": "HEAVY ROUNDS", "desc": "+12% damage with every weapon."},
+	"capacitor": {"name": "QUICK CAPACITOR", "desc": "Special recharges 20% faster."},
+}
+
+## Endless Mayhem: a wreck sinks into the ground and leaves the match, so waves never pile them up.
+func _clear_wreck(c) -> void:
+	_wrecks.erase(c)
+	if not is_instance_valid(c) or not c.dead or c.is_queued_for_deletion() or c.has_meta("sinking"):
+		return
+	c.set_meta("sinking", true)
+	if c == nemesis:
+		_set_nemesis(null)
+		bounty = 0
+	if c == boss:
+		boss = null
+	c.set("freeze", true)
+	c.collision_layer = 0
+	c.collision_mask = 0
+	for ch in c.get_children():
+		if ch.is_in_group("wreck_fx"):
+			ch.queue_free()
+	var tw := create_tween()
+	tw.tween_property(c, "global_position", c.global_position - Vector3(0, 2.5, 0), 2.0)
+	var wk: WeakRef = weakref(c)
+	tw.tween_callback(func():
+		var ck: Variant = wk.get_ref()
+		if ck == null:
+			return
+		cars.erase(ck)
+		if ck.ai:
+			ais.erase(ck.ai)
+		ck.queue_free()
+		hud.rebuild_targets())
 
 func _endless_tick(dt: float) -> void:
 	if e_drafting:
@@ -1755,6 +1811,14 @@ func _endless_cleared() -> void:
 		var cards := []
 		for k in pool.slice(0, 3):
 			cards.append({"id": k, "name": Data.PERKS[k].name, "desc": Data.PERKS[k].desc})
+		# unique perks running out: stacking upgrades fill the empty slots
+		var ups: Array = E_UPGRADES.keys()
+		ups.shuffle()
+		for u in ups:
+			if cards.size() >= 3:
+				break
+			var lvl: int = int(player.upgrades.get(u, 0))
+			cards.append({"id": u, "name": E_UPGRADES[u].name + ("  (LEVEL %d)" % (lvl + 1) if lvl > 0 else ""), "desc": E_UPGRADES[u].desc})
 		cards.append({"id": "repair", "name": "FIELD REPAIR", "desc": "+35% armor and a full missile rack."})
 		get_tree().paused = true
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -1767,6 +1831,16 @@ func _endless_pick(id: String) -> void:
 		player.hp = minf(player.max_hp, player.hp + player.max_hp * 0.35)
 		for w in ["homing", "fire", "power"]:
 			player.weapons[w] = maxi(int(player.weapons.get(w, 0)), int(Data.WEAPONS[w].ammo))
+	elif E_UPGRADES.has(id):
+		player.upgrades[id] = int(player.upgrades.get(id, 0)) + 1
+		match id:
+			"plating":
+				var extra: float = player.max_hp * 0.2
+				player.max_hp += extra
+				player.hp = minf(player.max_hp, player.hp + extra)
+			"rounds":
+				player.dmg_mul *= 1.12
+		hud.toast(E_UPGRADES[id].name)
 	else:
 		player.perks.append(id)
 		if id == "overcharged":
