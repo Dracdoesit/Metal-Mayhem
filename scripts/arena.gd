@@ -29,7 +29,21 @@ func build(level_key: String) -> void:
 	_build(level_key)
 	MK.static_mode = false
 
+## Colour grade per arena: [shadow tint, highlight tint, saturation, contrast].
+const GRADE := {
+	"downtown": [Color(0.0, 0.01, 0.03), Color(1.0, 0.98, 0.93), 1.08, 1.06],
+	"docks": [Color(0.0, 0.03, 0.05), Color(1.0, 0.99, 0.95), 1.05, 1.06],
+	"frostpeak": [Color(0.01, 0.03, 0.07), Color(0.96, 0.99, 1.0), 0.95, 1.04],
+	"dustwater": [Color(0.05, 0.02, 0.0), Color(1.0, 0.95, 0.84), 1.05, 1.08],
+	"neon": [Color(0.03, 0.0, 0.06), Color(0.95, 0.98, 1.0), 1.2, 1.12],
+	"ironworks": [Color(0.06, 0.02, 0.0), Color(1.0, 0.93, 0.82), 1.08, 1.1],
+	"furnace": [Color(0.07, 0.02, 0.0), Color(1.0, 0.92, 0.8), 1.1, 1.12],
+	"throne": [Color(0.03, 0.0, 0.05), Color(0.98, 0.95, 1.0), 1.0, 1.15],
+}
+var level_key := ""
+
 func _build(level_key: String) -> void:
+	self.level_key = level_key
 	L = Data.level(level_key)
 	S = L.S
 	S_in = L.get("S_in", S)
@@ -252,6 +266,18 @@ func _environment() -> void:
 	env.adjustment_enabled = true
 	env.adjustment_contrast = 1.08
 	env.adjustment_saturation = 1.1
+	if GRADE.has(level_key):
+		# split-tone: tinted shadows and highlights give each arena its own mood
+		var g: Array = GRADE[level_key]
+		var gr := Gradient.new()
+		gr.set_color(0, g[0])
+		gr.set_color(1, g[1])
+		var gt := GradientTexture1D.new()
+		gt.gradient = gr
+		gt.width = 256
+		env.adjustment_color_correction = gt
+		env.adjustment_saturation = g[2]
+		env.adjustment_contrast = g[3]
 	_apply_quality()
 	we.environment = env
 	add_child(we)

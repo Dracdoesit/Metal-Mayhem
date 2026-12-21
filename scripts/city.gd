@@ -526,6 +526,25 @@ func _boundary() -> void:
 	for side in 4:
 		var a := side * PI / 2.0
 		var c := Vector3(0, 0, S + 1.5).rotated(Vector3.UP, a)
+		if edge == "water" and side == 0:
+			# harbour side: a low quay wall with railings so the water is visible from
+			# the streets; an invisible barrier keeps cars in at full height
+			_box(Vector3(2.0 * S + 6.0, 1.3, 3.0), c, _mat("metal"), a)
+			var inv := StaticBody3D.new()
+			var cs := CollisionShape3D.new()
+			var bs := BoxShape3D.new()
+			bs.size = Vector3(2.0 * S + 6.0, h, 3.0)
+			cs.shape = bs
+			cs.position = Vector3(0, h / 2.0, 0)
+			inv.add_child(cs)
+			inv.position = c
+			inv.rotation.y = a
+			A.add_child(inv)
+			for k in 60:
+				var t := -S + (2.0 * S) * (k + 0.5) / 60.0
+				_deco(MK.cyl(0.08, 0.08, 1.1, 6), _mat("hazard"), c + Vector3(t, 1.85, -1.0).rotated(Vector3.UP, a))
+			_deco(MK.box(Vector3(2.0 * S + 6.0, 0.12, 0.12)), _mat("hazard"), c + Vector3(0, 2.4, -1.0).rotated(Vector3.UP, a), Vector3(0, a, 0))
+			continue
 		_box(Vector3(2.0 * S + 6.0, h, 3.0), c, wm, a)
 		if edge != "cliff":
 			_deco(MK.box(Vector3(2.0 * S + 6.0, 0.9, 0.1)), _mat("hazard"), c + Vector3(0, 1.4, 0) + Vector3(0, 0, -1.56).rotated(Vector3.UP, a), Vector3(0, a, 0))
@@ -534,7 +553,7 @@ func _boundary() -> void:
 	for side in 4:
 		var a := side * PI / 2.0
 		if edge == "water" and side == 0:
-			_deco(MK.box(Vector3(2.0 * S + 800.0, 0.1, 400.0)), _mat("water"), Vector3(0, -0.3, S + 205.0).rotated(Vector3.UP, a), Vector3(0, a, 0))
+			_deco(MK.box(Vector3(2.0 * S + 800.0, 0.1, 400.0)), _mat("water"), Vector3(0, 0.08, S + 205.0).rotated(Vector3.UP, a), Vector3(0, a, 0))
 			continue
 		for k in 14:
 			var t := rng.randf_range(-S - 40.0, S + 40.0)

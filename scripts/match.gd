@@ -147,6 +147,19 @@ func setup(lvl: String, player_key: String, foe_keys: Array, boss_key := "") -> 
 	_cam_pos = player.global_position + Vector3(0, 30, -40)
 	hud = HUD.new()
 	add_child(hud)
+	# speed blur sits between the 3D view and the HUD
+	var bl := CanvasLayer.new()
+	bl.layer = -1
+	add_child(bl)
+	_blur = ColorRect.new()
+	_blur.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_blur.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var blur_mat := ShaderMaterial.new()
+	blur_mat.shader = load("res://shaders/speed_blur.gdshader")
+	blur_mat.set_shader_parameter("amount", 0.0)
+	_blur.material = blur_mat
+	_blur.visible = false
+	bl.add_child(_blur)
 	if TouchControls.wanted():
 		TouchControls.strip_mouse_bindings()
 		var tl := CanvasLayer.new()
@@ -221,8 +234,20 @@ func _exit_tree() -> void:
 
 # ------------------------------------------------------------------ main loop
 
+var _blur: ColorRect
+
 func _process(dt: float) -> void:
 	state_t += dt
+	if _blur and player and not OS.has_environment("MM_NOBLUR"):
+		# starts at about 110 km/h, full by 220 km/h or while boosting
+		var kmh: float = player.speed() * 3.6
+		var amt := clampf((kmh - 110.0) / 110.0, 0.0, 1.0)
+		if player.inp.get("boost", false) and kmh > 60.0:
+			amt = maxf(amt, 0.6)
+		var cur: float = _blur.material.get_shader_parameter("amount")
+		cur = lerpf(cur, amt, clampf(dt * 4.0, 0.0, 1.0))
+		_blur.material.set_shader_parameter("amount", cur)
+		_blur.visible = cur > 0.02
 	if state == "intro" and state_t > _intro_len:
 		state = "play"
 		hud.big("FIGHT!", 1.0)
