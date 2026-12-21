@@ -229,6 +229,11 @@ func _setup_input() -> void:
 		"look_back": [KEY_C, KEY_V, "b:" + str(JOY_BUTTON_RIGHT_STICK)],
 		"pause": [KEY_ESCAPE, KEY_P, "b:" + str(JOY_BUTTON_START)],
 		"mute": [KEY_M],
+		# direct slots: 1-9 and 0 pick the ten backpack slots in order
+		"slot_1": [KEY_1], "slot_2": [KEY_2], "slot_3": [KEY_3], "slot_4": [KEY_4], "slot_5": [KEY_5],
+		"slot_6": [KEY_6], "slot_7": [KEY_7], "slot_8": [KEY_8], "slot_9": [KEY_9], "slot_10": [KEY_0],
+		# energy moves on single keys (the I/J/K/L combos still work)
+		"energy_shield": [KEY_Z], "energy_freeze": [KEY_X], "energy_jump": [KEY_G],
 	}
 	for action in map:
 		if not InputMap.has_action(action):
@@ -257,7 +262,8 @@ func _setup_input() -> void:
 # ---------------------------------------------------------------- key remapping
 ## Actions the player can rebind, in menu order, with their names on the controls screen.
 const REMAP := [["accelerate", "DRIVE"], ["brake", "BRAKE / REVERSE"], ["steer_left", "STEER LEFT"], ["steer_right", "STEER RIGHT"],
-	["fire_gun", "FIRE"], ["weapon_next", "NEXT ITEM"], ["use_special", "USE SPECIAL"], ["quick_turn", "QUICK 180"], ["turbo", "TURBO"], ["handbrake", "DRIFT"], ["look_back", "LOOK BACK"], ["pause", "PAUSE"]]
+	["fire_gun", "FIRE"], ["weapon_next", "NEXT ITEM"], ["use_special", "USE SPECIAL"], ["quick_turn", "QUICK 180"], ["turbo", "TURBO"], ["handbrake", "DRIFT"], ["look_back", "LOOK BACK"], ["pause", "PAUSE"],
+	["energy_shield", "ENERGY: SHIELD"], ["energy_freeze", "ENERGY: FREEZE BLAST"], ["energy_jump", "ENERGY: JUMP"]]
 var _default_binds := {}
 
 ## The two keyboard/mouse slots of an action, as "k:<physical keycode>" or "m:<button>".

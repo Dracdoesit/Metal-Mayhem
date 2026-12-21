@@ -11,6 +11,7 @@ var root: Control
 var hp_bar: ProgressBar
 var hp_num: Label
 var boost_bar: ProgressBar
+var energy_bar: ProgressBar
 var en_bar: ProgressBar
 var name_lbl: Label
 var sig_lbl: Label
@@ -164,6 +165,12 @@ func _status_panel() -> void:
 	h2.add_child(UI.label("TURBO", 16, Color(0.8, 0.8, 0.8), false))
 	boost_bar = UI.bar(Color(0.25, 0.6, 1.0), 290, 12)
 	h2.add_child(boost_bar)
+	var h3 := HBoxContainer.new()
+	v.add_child(h3)
+	h3.add_child(UI.label("ENERGY", 16, Color(0.8, 0.8, 0.8), false))
+	energy_bar = UI.bar(Color(0.75, 0.35, 1.0), 290, 12)
+	h3.add_child(energy_bar)
+	v.add_child(UI.label("%s SHIELD 50 · %s FREEZE 35 · %s JUMP 15" % [_key_name("energy_shield"), _key_name("energy_freeze"), _key_name("energy_jump")], 14, Color(0.78, 0.65, 1.0), false))
 	lives_lbl = UI.label("", 18, Color(1, 0.85, 0.5), true)
 	v.add_child(lives_lbl)
 	status_lbl = UI.label("", 18, Color(0.6, 0.9, 1.0), true)
@@ -516,6 +523,7 @@ func tick(dt: float) -> void:
 	(hp_bar.get_theme_stylebox("fill") as StyleBoxFlat).bg_color = Color(0.2, 0.95, 0.35).lerp(Color(1, 0.15, 0.05), 1.0 - r) if r > 0.25 else Color(1, 0.1, 0.05) * (0.7 + 0.3 * sin(Time.get_ticks_msec() * 0.015))
 	hp_num.text = str(int(ceil(p.hp)))
 	boost_bar.value = p.boost
+	energy_bar.value = p.energy
 	lives_lbl.text = ("KILLS: %d" % int(Net.scores.get(Net.me(), {}).get("kills", 0))) if Net.online else "LIVES: " + str(M.lives + (0 if p.dead else 1))
 	var st := []
 	if p.frozen > 0.0:
@@ -682,3 +690,11 @@ func feed(killer: String, victim: String, by_player: bool, of_player: bool) -> v
 	tw.tween_interval(6.0)
 	tw.tween_property(p, "modulate:a", 0.0, 1.0)
 	tw.tween_callback(p.queue_free)
+
+
+## The first keyboard key bound to an action, for on-screen hints.
+func _key_name(action: String) -> String:
+	for e in InputMap.action_get_events(action):
+		if e is InputEventKey:
+			return OS.get_keycode_string((e as InputEventKey).physical_keycode)
+	return "?"

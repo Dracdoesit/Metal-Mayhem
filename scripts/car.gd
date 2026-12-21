@@ -552,7 +552,8 @@ func _physics_process(dt: float) -> void:
 		# air control: pitch with throttle, roll with steer, plus auto-levelling
 		var err := up.cross(Vector3.UP)
 		apply_torque(err * mass * 9.0)
-		apply_torque(right * -throttle * mass * 3.0 * 0.0)
+		# gentle pitch: throttle tips the nose down, brake lifts it, for cleaner landings
+		apply_torque(right * -throttle * mass * 1.2)
 		apply_torque(Vector3.UP * steer_in * mass * 2.5)
 		angular_velocity *= 1.0 - 1.5 * dt
 		if slam and linear_velocity.y < 0:
@@ -760,6 +761,14 @@ func _update_ice() -> void:
 func heal(amount: float) -> void:
 	hp = minf(max_hp, hp + amount)
 
+static func _ram_knock(attacker: Car, target: Car, dir: Vector3, push: float) -> void:
+	if target.puppet or target.is_boss:
+		return
+	var k := (1.5 + push * 0.3 + (6.0 if attacker.boosting else 0.0)) * clampf(attacker.mass / target.mass, 0.5, 2.5)
+	k = minf(k, 14.0)
+	var d := Vector3(dir.x, 0.0, dir.z).normalized() + Vector3(0, 0.22, 0)
+	target.apply_central_impulse(d.normalized() * k * target.mass)
+
 ## Extra panel denting from hard crashes, on top of the dents that follow armor loss.
 var crash_dent := 0.0
 ## Set when a wreck's fire has burnt out.
@@ -847,6 +856,10 @@ func _on_body_entered(other: Node) -> void:
 			dmg_to_other *= 0.5
 		other.take_damage(dmg_to_other, self, "ram")
 		take_damage(dmg_to_me, other, "ram")
+		# knockback, worked out the same way for both cars: each is thrown by the other's
+		# push, scaled by their weight ratio, so a heavy car on turbo throws a light one
+		_ram_knock(self, other, dir, my_push)
+		_ram_knock(other, self, -dir, their_push)
 		_crash_dent(closing)
 		other._crash_dent(closing)
 		var p: Vector3 = (global_position + other.global_position) / 2.0 + Vector3(0, 1.0, 0)
