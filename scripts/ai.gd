@@ -124,7 +124,7 @@ func think(dt: float, M) -> void:
 	# avoid hazard zones (lava / shock) ahead
 	var ahead := p + fwd * (8.0 + absf(spd) * 0.4)
 	var hz: String = M.arena.in_zone(ahead)
-	if hz == "lava" or hz == "shock":
+	if hz == "lava" or hz == "shock" or hz == "water":
 		steer = 1.0 if steer >= 0.0 else -1.0
 		throttle = 0.5
 	# turning hard: drift or three-point turn

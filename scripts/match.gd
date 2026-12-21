@@ -1351,6 +1351,8 @@ func _car_env(c: Car, dt: float) -> void:
 	var p := c.global_position
 	var z := arena.in_zone(p) if p.y < 3.0 else ""
 	c.zone_t = z
+	if z != "water":
+		c.water_t = 0.0
 	if z == "lava":
 		c.take_damage(30.0 * dt, null, "lava", false)
 		c.burn = maxf(c.burn, 2.0)
@@ -1359,6 +1361,34 @@ func _car_env(c: Car, dt: float) -> void:
 			if not c.is_boss:
 				c.apply_central_impulse(Vector3(0, 4.0, 0) * c.mass)
 			fx.sparks(p, 20, Color(1, 0.5, 0.1))
+	elif z == "water":
+		# deep harbour water: the car wallows, slows and takes on water; after a few
+		# seconds the harbour tug drags it back to the nearest quay, at a cost
+		var hv := Vector3(c.linear_velocity.x, 0, c.linear_velocity.z)
+		c.linear_velocity -= hv * minf(1.0, 0.8 * dt)
+		c.take_damage(12.0 * dt, null, "water", false)
+		c.water_t += dt
+		if c.zone_hit_cd <= 0.0:
+			c.zone_hit_cd = 0.5
+			fx.sparks(p + Vector3(0, 0.6, 0), 10, Color(0.75, 0.9, 1.0))
+			if c == player:
+				hud.toast("SINKING! GET OUT OF THE WATER")
+		if c.water_t > 4.0 and not c.dead:
+			c.water_t = 0.0
+			var best := p
+			var bd := 1e9
+			for q in arena.district.nav:
+				var d := Vector2(q.x - p.x, q.z - p.z).length()
+				if d < bd:
+					bd = d
+					best = q
+			c.take_damage(c.max_hp * 0.15, null, "water", false)
+			c.global_position = best + Vector3(0, 1.2, 0)
+			c.linear_velocity = Vector3.ZERO
+			c.angular_velocity = Vector3.ZERO
+			fx.flash(best + Vector3(0, 2, 0), Color(0.6, 0.85, 1.0), 6.0, 14.0)
+			if c == player:
+				hud.toast("HAULED OUT OF THE HARBOUR  -15% ARMOR")
 	elif z == "shock":
 		c.take_damage(12.0 * dt, null, "shock", false)
 		if c.zone_hit_cd <= 0.0:
@@ -1402,7 +1432,7 @@ func _update_pickups() -> void:
 		for p in arena.pads:
 			if p.t > 0.0:
 				continue
-			if Vector2(c.global_position.x - p.pos.x, c.global_position.z - p.pos.z).length() > 3.4:
+			if Vector2(c.global_position.x - p.pos.x, c.global_position.z - p.pos.z).length() > 3.4 or absf(c.global_position.y - p.pos.y) > 3.0:
 				continue
 			if absf(c.global_position.y - p.pos.y) > 4.0:
 				continue
