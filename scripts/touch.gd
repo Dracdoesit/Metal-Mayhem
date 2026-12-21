@@ -2,16 +2,41 @@ class_name TouchControls
 extends Control
 ## On-screen controls for phones and tablets. They press the same input actions as the keyboard,
 ## so the rest of the game does not know the difference.
-##   left half:  a floating stick. Push up to drive, down to brake and reverse, sideways to steer.
-##   right side: FIRE (hold), NEXT item, TURBO, DRIFT. Pause at the top.
+##   left half:   a floating stick. Push up to drive, down to brake and reverse, sideways to steer.
+##   right thumb: a big FIRE button, SPECIAL beside it, TURBO and DRIFT above, and one ENERGY
+##                button that opens a small wheel (shield, freeze, jump, quick 180). Slide onto a
+##                choice and let go, or tap ENERGY and then tap a choice.
+##   weapons:     tap an icon on the HUD weapon bar to pick it.
+## Buttons are drawn as icons. Size and opacity come from Settings.
 
 const STICK_R := 90.0
+const SIZES := {"small": 0.8, "medium": 1.0, "large": 1.22}
+const SIZE_ORDER := ["small", "medium", "large"]
+const OPACITY_ORDER := [0.35, 0.55, 0.75, 1.0]
+
+## The wheel behind the ENERGY button: action, icon, colour, energy cost (0 = no energy).
+const WHEEL := [
+	{"action": "energy_shield", "icon": "shield", "col": Color(0.3, 0.9, 1.0), "cost": 50.0},
+	{"action": "energy_freeze", "icon": "freeze", "col": Color(0.65, 0.85, 1.0), "cost": 35.0},
+	{"action": "energy_jump", "icon": "jump", "col": Color(0.5, 1.0, 0.5), "cost": 15.0},
+	{"action": "quick_turn", "icon": "turn", "col": Color(1.0, 0.85, 0.4), "cost": 0.0},
+]
+## Directions of the wheel's slots around the ENERGY button (screen space, y down): a fan from
+## up-right round to left, clear of the screen edge and of the DRIFT button below.
+const WHEEL_DIRS := [-60.0, -110.0, -160.0, 160.0]
+
+var M: Node = null          # the match, for the HUD weapon bar and the player's meters
 
 var _stick_id := -1
 var _stick_origin := Vector2.ZERO
 var _stick_pos := Vector2.ZERO
-var _buttons := []          # {name, action, centre, r, label, col, id}
-var _font: Font
+var _buttons := []          # {action, icon, centre, r, col, id}
+var _u := 64.0
+var _alpha := 0.55
+var _wheel_open := false
+var _wheel_id := -1         # finger that opened the wheel, -1 once it is open in tap mode
+var _wheel_sel := -1
+var _wheel_t := 0.0
 
 static func wanted() -> bool:
 	if "--touch" in OS.get_cmdline_user_args():
@@ -33,25 +58,43 @@ static func strip_mouse_bindings() -> void:
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_font = ThemeDB.fallback_font
 	resized.connect(_layout)
 	_layout()
 
 func _layout() -> void:
 	var s := size
-	var u := clampf(minf(s.x, s.y) / 6.0, 56.0, 110.0)
+	var mul: float = SIZES.get(Game.settings.get("touch_size", "medium"), 1.0)
+	_alpha = float(Game.settings.get("touch_alpha", 0.55))
+	_u = clampf(minf(s.x, s.y) / 11.0, 50.0, 80.0) * mul
+	var u := _u
 	_buttons = [
-		{"action": "fire_gun", "centre": Vector2(s.x - u * 1.35, s.y - u * 1.45), "r": u * 0.95, "label": "FIRE", "col": Color(1.0, 0.35, 0.15), "id": -1},
-		{"action": "weapon_next", "centre": Vector2(s.x - u * 3.1, s.y - u * 0.85), "r": u * 0.6, "label": "NEXT", "col": Color(0.4, 0.8, 1.0), "id": -1},
-		{"action": "turbo", "centre": Vector2(s.x - u * 1.0, s.y - u * 3.35), "r": u * 0.6, "label": "TURBO", "col": Color(0.3, 0.6, 1.0), "id": -1},
-		{"action": "handbrake", "centre": Vector2(s.x - u * 2.75, s.y - u * 2.45), "r": u * 0.6, "label": "DRIFT", "col": Color(1.0, 0.85, 0.3), "id": -1},
-		{"action": "use_special", "centre": Vector2(s.x - u * 2.65, s.y - u * 4.0), "r": u * 0.62, "label": "SPECIAL", "col": Color(0.9, 0.5, 1.0), "id": -1},
-		{"action": "quick_turn", "centre": Vector2(s.x - u * 4.4, s.y - u * 2.0), "r": u * 0.5, "label": "180", "col": Color(0.6, 1.0, 0.6), "id": -1},
-		{"action": "energy_shield", "centre": Vector2(s.x - u * 4.55, s.y - u * 3.55), "r": u * 0.42, "label": "SHIELD", "col": Color(0.3, 0.9, 1.0), "id": -1},
-		{"action": "energy_freeze", "centre": Vector2(s.x - u * 3.85, s.y - u * 4.6), "r": u * 0.42, "label": "FREEZE", "col": Color(0.6, 0.85, 1.0), "id": -1},
-		{"action": "energy_jump", "centre": Vector2(s.x - u * 5.45, s.y - u * 2.75), "r": u * 0.42, "label": "JUMP", "col": Color(0.5, 1.0, 0.5), "id": -1},
-		{"action": "pause", "centre": Vector2(s.x * 0.73, u * 0.55), "r": u * 0.38, "label": "II", "col": Color(0.9, 0.9, 0.9), "id": -1},
+		{"action": "fire_gun", "icon": "fire", "centre": Vector2(s.x - u * 1.45, s.y - u * 1.45), "r": u * 0.95, "col": Color(1.0, 0.4, 0.2)},
+		{"action": "use_special", "icon": "special", "centre": Vector2(s.x - u * 3.35, s.y - u * 0.95), "r": u * 0.6, "col": Color(1.0, 0.82, 0.2)},
+		{"action": "turbo", "icon": "turbo", "centre": Vector2(s.x - u * 0.95, s.y - u * 3.45), "r": u * 0.5, "col": Color(0.35, 0.65, 1.0)},
+		{"action": "handbrake", "icon": "drift", "centre": Vector2(s.x - u * 2.85, s.y - u * 2.85), "r": u * 0.5, "col": Color(1.0, 0.9, 0.45)},
+		{"action": "energy", "icon": "energy", "centre": Vector2(s.x - u * 2.2, s.y - u * 4.55), "r": u * 0.48, "col": Color(0.8, 0.45, 1.0)},
+		{"action": "pause", "icon": "pause", "centre": Vector2(s.x * 0.73, u * 0.5), "r": u * 0.34, "col": Color(0.9, 0.9, 0.9)},
 	]
+	for b in _buttons:
+		b["id"] = -1
+	queue_redraw()
+
+func _energy_button() -> Dictionary:
+	for b in _buttons:
+		if b.action == "energy":
+			return b
+	return {}
+
+func _wheel_pos(i: int) -> Vector2:
+	var e := _energy_button()
+	var a := deg_to_rad(WHEEL_DIRS[i])
+	return e.centre + Vector2(cos(a), sin(a)) * _u * 1.35
+
+func _process(dt: float) -> void:
+	if _wheel_open and _wheel_id == -1:
+		_wheel_t -= dt
+		if _wheel_t <= 0.0:
+			_wheel_open = false
 	queue_redraw()
 
 func _input(e: InputEvent) -> void:
@@ -60,43 +103,111 @@ func _input(e: InputEvent) -> void:
 	if e is InputEventScreenTouch:
 		var t := e as InputEventScreenTouch
 		if t.pressed:
-			for b in _buttons:
-				if b.id == -1 and t.position.distance_to(b.centre) < b.r * 1.15:
-					b.id = t.index
-					_press(b.action, true)
-					queue_redraw()
-					return
-			if t.position.x < size.x * 0.5 and _stick_id == -1:
-				_stick_id = t.index
-				_stick_origin = t.position
-				_stick_pos = t.position
-				_apply_stick()
+			_touch_down(t)
 		else:
-			for b in _buttons:
-				if b.id == t.index:
-					b.id = -1
-					_press(b.action, false)
-					queue_redraw()
-			if t.index == _stick_id:
-				_stick_id = -1
-				_apply_stick()
+			_touch_up(t)
 	elif e is InputEventScreenDrag:
 		var d := e as InputEventScreenDrag
 		if d.index == _stick_id:
 			_stick_pos = d.position
 			_apply_stick()
+		elif _wheel_open and d.index == _wheel_id:
+			_wheel_sel = _wheel_pick(d.position)
+
+func _touch_down(t: InputEventScreenTouch) -> void:
+	# a wheel left open by a tap: the next touch picks a choice or closes it
+	if _wheel_open and _wheel_id == -1:
+		var k := _wheel_pick(t.position)
+		_wheel_open = false
+		if k >= 0:
+			_trigger_wheel(k)
+		get_viewport().set_input_as_handled()
+		return
+	for b in _buttons:
+		if b.id == -1 and t.position.distance_to(b.centre) < b.r * 1.2:
+			b.id = t.index
+			if b.action == "energy":
+				_wheel_open = true
+				_wheel_id = t.index
+				_wheel_sel = -1
+			else:
+				_press(b.action, true)
+			get_viewport().set_input_as_handled()
+			return
+	# the HUD weapon bar: tap an icon to pick that weapon
+	var w := _weapon_at(t.position)
+	if w >= 0:
+		_tap_action("slot_%d" % (w + 1))
+		get_viewport().set_input_as_handled()
+		return
+	if t.position.x < size.x * 0.5 and _stick_id == -1:
+		_stick_id = t.index
+		_stick_origin = t.position
+		_stick_pos = t.position
+		_apply_stick()
+
+func _touch_up(t: InputEventScreenTouch) -> void:
+	for b in _buttons:
+		if b.id == t.index:
+			b.id = -1
+			if b.action == "energy":
+				if _wheel_sel >= 0:
+					_trigger_wheel(_wheel_sel)
+					_wheel_open = false
+				else:
+					# a plain tap leaves the wheel open for a few seconds
+					_wheel_id = -1
+					_wheel_t = 3.0
+			else:
+				_press(b.action, false)
+	if t.index == _stick_id:
+		_stick_id = -1
+		_apply_stick()
+
+func _wheel_pick(p: Vector2) -> int:
+	var best := -1
+	var bd := _u * 0.75
+	for i in WHEEL.size():
+		var d := p.distance_to(_wheel_pos(i))
+		if d < bd:
+			bd = d
+			best = i
+	return best
+
+func _trigger_wheel(i: int) -> void:
+	var a: String = WHEEL[i].action
+	if a == "quick_turn":
+		# read as "just pressed" by the match, so hold it for a moment
+		Input.action_press(a)
+		get_tree().create_timer(0.12, true).timeout.connect(func(): Input.action_release(a))
+	else:
+		_tap_action(a)
+
+func _weapon_at(p: Vector2) -> int:
+	if M == null or M.hud == null:
+		return -1
+	var cells: Dictionary = M.hud.wcells
+	var i := 0
+	for w in Data.WEAPON_ORDER:
+		if cells.has(w) and (cells[w].cell as Control).get_global_rect().grow(4.0).has_point(p):
+			return i
+		i += 1
+	return -1
+
+func _tap_action(action: String) -> void:
+	var ev := InputEventAction.new()
+	ev.action = action
+	ev.pressed = true
+	Input.parse_input_event(ev)
+	var up := InputEventAction.new()
+	up.action = action
+	up.pressed = false
+	Input.parse_input_event(up)
 
 func _press(action: String, on: bool) -> void:
-	if action in ["pause", "weapon_next", "energy_shield", "energy_freeze", "energy_jump"]:
+	if action == "pause":
 		if on:
-			var ev := InputEventAction.new()
-			ev.action = action
-			ev.pressed = true
-			Input.parse_input_event(ev)
-			var up := InputEventAction.new()
-			up.action = action
-			up.pressed = false
-			Input.parse_input_event(up)
+			_tap_action(action)
 		return
 	if on:
 		Input.action_press(action)
@@ -120,7 +231,6 @@ func _apply_stick() -> void:
 	# the stick held still near its centre still drives forward gently
 	if _stick_id != -1 and sy > -0.15 and sy <= 0.15:
 		_act("accelerate", 0.6)
-	queue_redraw()
 
 func _act(action: String, v: float) -> void:
 	if v > 0.0:
@@ -128,23 +238,101 @@ func _act(action: String, v: float) -> void:
 	else:
 		Input.action_release(action)
 
+# ---------------------------------------------------------------- drawing
+
+func _player() -> Node:
+	return M.player if M and is_instance_valid(M.player) else null
+
 func _draw() -> void:
+	var p := _player()
 	for b in _buttons:
 		var on: bool = b.id != -1
 		var c: Color = b.col
-		draw_circle(b.centre, b.r, Color(c.r, c.g, c.b, 0.42 if on else 0.2))
-		draw_arc(b.centre, b.r, 0, TAU, 48, Color(c.r, c.g, c.b, 0.85), 3.0, true)
-		var fs := int(b.r * 0.42)
-		var w := _font.get_string_size(b.label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-		draw_string(_font, b.centre + Vector2(-w / 2.0, fs * 0.35), b.label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, 0.9))
+		var ready := true
+		if p and b.action == "use_special":
+			ready = p.sig.n >= 1
+		draw_circle(b.centre, b.r, Color(0.05, 0.05, 0.06, (0.5 if on else 0.3) * _alpha))
+		draw_arc(b.centre, b.r, 0, TAU, 48, Color(c.r, c.g, c.b, (1.0 if on else 0.75) * _alpha * (1.0 if ready else 0.45)), 2.5, true)
+		# turbo shows its tank as a ring
+		if p and b.action == "turbo":
+			draw_arc(b.centre, b.r - 4.0, -PI / 2, -PI / 2 + TAU * clampf(p.boost / 100.0, 0.0, 1.0), 40, Color(c.r, c.g, c.b, 0.9 * _alpha), 3.0, true)
+		_icon(b.icon, b.centre, b.r * 0.55, Color(1, 1, 1, (0.95 if on else 0.8) * _alpha * (1.0 if ready else 0.45)))
+		# special charges as pips under the icon
+		if p and b.action == "use_special":
+			for k in int(p.sig.max):
+				var pc: Vector2 = b.centre + Vector2((k - (p.sig.max - 1) * 0.5) * b.r * 0.32, b.r * 0.62)
+				draw_circle(pc, b.r * 0.09, Color(1, 0.85, 0.3, _alpha) if k < p.sig.n else Color(1, 1, 1, 0.25 * _alpha))
+	if _wheel_open:
+		var eb := _energy_button()
+		draw_circle(eb.centre, _u * 1.95, Color(0.05, 0.03, 0.08, 0.35 * _alpha))
+		for i in WHEEL.size():
+			var wd: Dictionary = WHEEL[i]
+			var wp := _wheel_pos(i)
+			var can: bool = p == null or wd.cost <= 0.0 or p.energy >= wd.cost
+			var sel := i == _wheel_sel
+			var r := _u * (0.5 if sel else 0.42)
+			var wc: Color = wd.col
+			draw_circle(wp, r, Color(0.05, 0.05, 0.06, 0.7 * _alpha))
+			draw_arc(wp, r, 0, TAU, 40, Color(wc.r, wc.g, wc.b, (1.0 if can else 0.35) * maxf(_alpha, 0.6)), 3.0 if sel else 2.0, true)
+			_icon(wd.icon, wp, r * 0.55, Color(1, 1, 1, (0.95 if can else 0.35) * maxf(_alpha, 0.6)))
 	if _stick_id != -1:
-		draw_circle(_stick_origin, STICK_R, Color(1, 1, 1, 0.12))
-		draw_arc(_stick_origin, STICK_R, 0, TAU, 48, Color(1, 1, 1, 0.5), 2.0, true)
-		draw_circle(_stick_pos, STICK_R * 0.42, Color(1, 1, 1, 0.45))
+		draw_circle(_stick_origin, STICK_R, Color(1, 1, 1, 0.1 * _alpha))
+		draw_arc(_stick_origin, STICK_R, 0, TAU, 48, Color(1, 1, 1, 0.5 * _alpha), 2.0, true)
+		draw_circle(_stick_pos, STICK_R * 0.42, Color(1, 1, 1, 0.4 * _alpha))
 	else:
-		var hint := Vector2(size.x * 0.18, size.y * 0.72)
-		draw_arc(hint, STICK_R, 0, TAU, 48, Color(1, 1, 1, 0.22), 2.0, true)
-		var fs := 18
-		var t := "DRAG TO DRIVE"
-		var w := _font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-		draw_string(_font, hint + Vector2(-w / 2.0, 6), t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, 0.4))
+		# a faint ring shows where the stick lives until the first touch
+		var hint := Vector2(size.x * 0.13, size.y * 0.62)
+		draw_arc(hint, STICK_R * 0.8, 0, TAU, 48, Color(1, 1, 1, 0.18 * _alpha), 2.0, true)
+		draw_circle(hint, STICK_R * 0.3, Color(1, 1, 1, 0.1 * _alpha))
+
+## Simple line icons, sized by r (about half the button radius).
+func _icon(kind: String, c: Vector2, r: float, col: Color) -> void:
+	var w := maxf(2.0, r * 0.16)
+	match kind:
+		"fire":
+			draw_arc(c, r * 0.75, 0, TAU, 32, col, w, true)
+			for a in [0.0, PI / 2, PI, PI * 1.5]:
+				var d := Vector2(cos(a), sin(a))
+				draw_line(c + d * r * 0.45, c + d * r * 1.1, col, w, true)
+			draw_circle(c, r * 0.14, col)
+		"special":
+			draw_colored_polygon(PackedVector2Array([c + Vector2(0.15, -1.0) * r, c + Vector2(-0.55, 0.12) * r, c + Vector2(-0.05, 0.12) * r,
+				c + Vector2(-0.2, 1.0) * r, c + Vector2(0.55, -0.15) * r, c + Vector2(0.05, -0.15) * r]), col)
+		"turbo":
+			for k in 2:
+				var o := Vector2(0, (0.35 - k * 0.6) * r)
+				draw_polyline(PackedVector2Array([c + o + Vector2(-0.6, 0.3) * r, c + o + Vector2(0, -0.3) * r, c + o + Vector2(0.6, 0.3) * r]), col, w, true)
+		"drift":
+			var ac := c + Vector2(0.1, 0.1) * r
+			draw_arc(ac, r * 0.65, PI * 0.95, PI * 2.1, 24, col, w, true)
+			var tip := ac + Vector2(cos(PI * 2.1), sin(PI * 2.1)) * r * 0.65
+			draw_colored_polygon(PackedVector2Array([tip + Vector2(0.35, -0.05) * r, tip + Vector2(-0.25, -0.3) * r, tip + Vector2(-0.1, 0.35) * r]), col)
+			draw_line(c + Vector2(-0.8, 0.8) * r, c + Vector2(-0.3, 0.8) * r, col, w * 0.7, true)
+			draw_line(c + Vector2(-0.6, 0.55) * r, c + Vector2(-0.15, 0.55) * r, col, w * 0.7, true)
+		"energy":
+			var pts := PackedVector2Array()
+			for k in 8:
+				var a := TAU * k / 8.0 - PI / 2
+				pts.append(c + Vector2(cos(a), sin(a)) * r * (1.0 if k % 2 == 0 else 0.4))
+			draw_colored_polygon(pts, col)
+		"shield":
+			draw_colored_polygon(PackedVector2Array([c + Vector2(0, -0.95) * r, c + Vector2(0.75, -0.6) * r, c + Vector2(0.6, 0.35) * r,
+				c + Vector2(0, 0.95) * r, c + Vector2(-0.6, 0.35) * r, c + Vector2(-0.75, -0.6) * r]), col)
+		"freeze":
+			for k in 3:
+				var a := PI * k / 3.0
+				var d := Vector2(cos(a), sin(a)) * r * 0.95
+				draw_line(c - d, c + d, col, w, true)
+			draw_circle(c, r * 0.16, col)
+		"jump":
+			draw_colored_polygon(PackedVector2Array([c + Vector2(0, -0.95) * r, c + Vector2(0.65, -0.2) * r, c + Vector2(-0.65, -0.2) * r]), col)
+			draw_line(c + Vector2(0, -0.25) * r, c + Vector2(0, 0.45) * r, col, w * 1.4, true)
+			draw_line(c + Vector2(-0.7, 0.85) * r, c + Vector2(0.7, 0.85) * r, col, w, true)
+		"turn":
+			draw_arc(c + Vector2(0, -0.1) * r, r * 0.5, PI, TAU, 20, col, w, true)
+			draw_line(c + Vector2(0.5, -0.1) * r, c + Vector2(0.5, 0.75) * r, col, w, true)
+			draw_line(c + Vector2(-0.5, -0.1) * r, c + Vector2(-0.5, 0.45) * r, col, w, true)
+			draw_colored_polygon(PackedVector2Array([c + Vector2(-0.85, 0.35) * r, c + Vector2(-0.15, 0.35) * r, c + Vector2(-0.5, 0.95) * r]), col)
+		"pause":
+			draw_rect(Rect2(c + Vector2(-0.5, -0.6) * r, Vector2(0.32, 1.2) * r), col)
+			draw_rect(Rect2(c + Vector2(0.18, -0.6) * r, Vector2(0.32, 1.2) * r), col)

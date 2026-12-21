@@ -172,6 +172,7 @@ func setup(lvl: String, player_key: String, foe_keys: Array, boss_key := "") -> 
 		tl.process_mode = Node.PROCESS_MODE_ALWAYS
 		add_child(tl)
 		touch = TouchControls.new()
+		touch.M = self
 		tl.add_child(touch)
 	hud.bind(self)
 	if touch and hud.speed_lbl:
