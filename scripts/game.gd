@@ -201,6 +201,26 @@ func record_match(level_key: String, win: bool, st: Dictionary) -> Dictionary:
 	save()
 	return out
 
+## Endless Mayhem: keeps the best wave per driver; returns the name of a paint unlocked
+## by reaching wave 5 or 10 for the first time, or "".
+const WAVE_PAINTS := {5: "EMBER", 10: "CHROME"}
+
+func record_wave(driver: String, wave: int) -> String:
+	if not profile.has("best_wave"):
+		profile["best_wave"] = {}
+	if not profile.has("paints"):
+		profile["paints"] = {}
+	var out := ""
+	if wave > int(profile.best_wave.get(driver, 0)):
+		profile.best_wave[driver] = wave
+	var have: Array = profile.paints.get(driver, [])
+	if WAVE_PAINTS.has(wave) and not (WAVE_PAINTS[wave] in have):
+		have.append(WAVE_PAINTS[wave])
+		profile.paints[driver] = have
+		out = WAVE_PAINTS[wave]
+	save()
+	return out
+
 func total_stars() -> int:
 	var n := 0
 	for k in profile.stars:

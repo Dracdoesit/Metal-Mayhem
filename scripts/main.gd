@@ -40,7 +40,9 @@ func _ready() -> void:
 		var car := parts[1] if parts.size() > 1 else "hornet"
 		var boss := parts[2] if parts.size() > 2 else ""
 		Game.start_battle(car, lvl, 5)
-		_start_match(lvl, car, [] if boss != "" else _pick_foes(5, car), boss)
+		if args.has("endless"):
+			Game.mode = "endless"
+		_start_match(lvl, car, [] if boss != "" else _pick_foes(3 if args.has("endless") else 5, car), boss)
 	elif args.has("mission"):
 		var mp: PackedStringArray = str(args.mission).split(":")
 		Game.mission = Missions.by_id(mp[0]) if mp[0] != "weekly" else Missions.weekly()[0]
@@ -333,12 +335,12 @@ func _title() -> void:
 	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	screen.add_child(tr)
 	var v := VBoxContainer.new()
-	v.position = Vector2(90, 40)
-	v.add_theme_constant_override("separation", 8)
+	v.position = Vector2(90, 24)
+	v.add_theme_constant_override("separation", 6)
 	screen.add_child(v)
-	var t := UI.label("METAL", 110, Color(1, 0.5, 0.1), true, 16)
+	var t := UI.label("METAL", 92, Color(1, 0.5, 0.1), true, 16)
 	v.add_child(t)
-	var t2 := UI.label("MAYHEM", 110, Color(0.95, 0.92, 0.88), true, 16)
+	var t2 := UI.label("MAYHEM", 92, Color(0.95, 0.92, 0.88), true, 16)
 	t2.position.y -= 40
 	v.add_child(t2)
 	v.add_child(UI.label("THE SCRAP CROWN TOURNAMENT", 30, Color(1, 0.75, 0.4), true, 6))
@@ -354,6 +356,9 @@ func _title() -> void:
 	var b2 := UI.button("BATTLE", 28)
 	b2.pressed.connect(func(): Sfx.play("select"); _select("battle"))
 	v.add_child(b2)
+	var be := UI.button("ENDLESS MAYHEM", 28)
+	be.pressed.connect(func(): Sfx.play("select"); _select("endless"))
+	v.add_child(be)
 	var bo := UI.button("ONLINE", 28)
 	bo.pressed.connect(func(): Sfx.play("select"); _online())
 	v.add_child(bo)
@@ -631,7 +636,7 @@ func _select(mode: String) -> void:
 	var key: String = Data.DRIVER_KEYS[sel_idx]
 	var d: Dictionary = Data.DRIVERS[key]
 	showroom.show_car(key)
-	var head := UI.label({"tour": "CHOOSE YOUR DRIVER", "mission": "MISSION: CHOOSE YOUR CAR"}.get(mode, "BATTLE: CHOOSE YOUR CAR"), 44, Color(1, 0.55, 0.12), true, 8)
+	var head := UI.label({"tour": "CHOOSE YOUR DRIVER", "mission": "MISSION: CHOOSE YOUR CAR", "endless": "ENDLESS MAYHEM: CHOOSE YOUR CAR"}.get(mode, "BATTLE: CHOOSE YOUR CAR"), 44, Color(1, 0.55, 0.12), true, 8)
 	head.position = Vector2(60, 40)
 	screen.add_child(head)
 	# info panel
@@ -824,9 +829,57 @@ func _confirm_driver() -> void:
 	elif Game.mode == "mission":
 		Game.driver = key
 		_start_mission()
+	elif Game.mode == "endless":
+		Game.driver = key
+		_endless_setup()
 	else:
 		Game.driver = key
 		_battle_setup()
+
+var e_level := 0
+
+## Endless Mayhem: pick an arena; waves never stop until you are wrecked.
+func _endless_setup() -> void:
+	_ensure_showroom()
+	_clear()
+	var c := CenterContainer.new()
+	UI.full(c)
+	screen.add_child(c)
+	var p := UI.panel(Color(0.04, 0.03, 0.03, 0.9))
+	c.add_child(p)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	p.add_child(v)
+	v.add_child(UI.label("ENDLESS MAYHEM", 56, Color(1, 0.55, 0.12), true, 8))
+	var bw: Dictionary = Game.profile.get("best_wave", {})
+	v.add_child(UI.label("Survive wave after wave. Pick a perk between waves. A boss every 4th wave.", 20, Color(0.85, 0.85, 0.85)))
+	v.add_child(UI.label("BEST WAVE WITH %s: %d        Paint unlocks at waves 5 and 10" % [Data.DRIVERS[Game.driver].car.to_upper(), int(bw.get(Game.driver, 0))], 20, Color(1, 0.85, 0.4), true))
+	v.add_child(UI.label("ARENA", 22, Color(0.8, 0.8, 0.8), true))
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
+	v.add_child(grid)
+	var arenas: Array = Data.ARENA_ORDER.filter(func(k): return k != "furnace" and k != "throne")
+	e_level = clampi(e_level, 0, arenas.size() - 1)
+	for i in arenas.size():
+		var b := UI.button(Data.LEVELS[arenas[i]].name, 20)
+		b.custom_minimum_size = Vector2(300, 60)
+		if i == e_level:
+			b.add_theme_stylebox_override("normal", UI.panel_style(Color(0.5, 0.15, 0.03, 0.95), Color(1, 0.7, 0.2), 3))
+		b.pressed.connect(func(): e_level = i; Sfx.play("click"); _endless_setup())
+		grid.add_child(b)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	v.add_child(row)
+	row.add_child(_back_button(func(): _select("endless")))
+	var go := UI.button("FIGHT  ▶", 32)
+	go.pressed.connect(func():
+		Sfx.play("select")
+		Game.mode = "endless"
+		_start_match(arenas[e_level], Game.driver, _pick_foes(3, Game.driver), ""))
+	row.add_child(go)
+	go.grab_focus()
 
 func _battle_setup() -> void:
 	_ensure_showroom()
@@ -1163,10 +1216,17 @@ func _on_match_finished(result: String, stats: Dictionary) -> void:
 	var st := UI.label("KILLS: %d      BEST STREAK: %d      TIME: %d:%02d      DAMAGE: %d" % [stats.kills, stats.best_streak, int(stats.time) / 60, int(stats.time) % 60, int(stats.dmg)], 26, Color(0.9, 0.88, 0.85), true)
 	st.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(st)
+	if Game.mode == "endless":
+		var w: int = int(stats.get("wave", 0))
+		head.text = "WAVE %d CLEARED" % w if w > 0 else "WRECKED IN WAVE 1"
+		head.add_theme_font_size_override("font_size", 90)
+		var bwl := UI.label("BEST WAVE: %d" % int(Game.profile.get("best_wave", {}).get(Game.driver, 0)), 30, Color(1, 0.85, 0.3), true)
+		bwl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		v.add_child(bwl)
 	if Game.mode == "mission":
 		head.text = "MISSION COMPLETE" if win else "MISSION FAILED"
 		head.add_theme_font_size_override("font_size", 90)
-	_results_rewards(v, Game.record_match(("m:" + Game.mission.id) if Game.mode == "mission" else _last_setup[0], win, stats), win)
+	_results_rewards(v, Game.record_match(("m:" + Game.mission.id) if Game.mode == "mission" else (("e:" + _last_setup[0]) if Game.mode == "endless" else _last_setup[0]), win, stats), win)
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 14)
@@ -1218,7 +1278,7 @@ func _on_match_finished(result: String, stats: Dictionary) -> void:
 		var b := UI.button("PLAY AGAIN", 30)
 		b.pressed.connect(func():
 			var s := _last_setup
-			_start_match(s[0], s[1], _pick_foes(Game.battle_foes, s[1]) if s[3] == "" else [], s[3]))
+			_start_match(s[0], s[1], _pick_foes(3 if Game.mode == "endless" else Game.battle_foes, s[1]) if s[3] == "" else [], s[3]))
 		row.add_child(b)
 		var q := UI.button("MENU", 30)
 		q.pressed.connect(_title)
