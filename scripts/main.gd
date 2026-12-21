@@ -765,7 +765,8 @@ func _select(mode: String) -> void:
 		h.add_child(bar)
 		v.add_child(h)
 	v.add_child(UI.label("SPECIAL: " + d.sp, 28, Color(1, 0.8, 0.3), true, 4))
-	v.add_child(UI.label("Press %s in a match to use it. Holds 2 charges, recharges over time and on every kill." % Game.bind_name(Game.binds_of("use_special")[0]), 17, Color(0.6, 1, 0.65), true))
+	var how := "Tap the bolt button" if TouchControls.wanted() else "Press %s" % Game.bind_name(Game.binds_of("use_special")[0])
+	v.add_child(UI.label(how + " in a match to use it. Holds 2 charges, recharges over time and on every kill.", 17, Color(0.6, 1, 0.65), true))
 	var spd := UI.label(d.spd, 19, Color(0.9, 0.9, 0.9))
 	spd.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	spd.custom_minimum_size = Vector2(520, 0)
@@ -1069,7 +1070,7 @@ func _settings() -> void:
 	var p := UI.panel(Color(0.04, 0.03, 0.03, 0.9))
 	c.add_child(p)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 12)
+	v.add_theme_constant_override("separation", 8)
 	p.add_child(v)
 	v.add_child(UI.label("SETTINGS", 56, Color(1, 0.55, 0.12), true, 8))
 	var s: Dictionary = Game.settings
@@ -1109,6 +1110,31 @@ func _settings() -> void:
 		Game.save()
 		_settings())
 	v.add_child(bh)
+	# touch controls: button size and how see-through they are
+	if TouchControls.wanted() or OS.has_feature("web"):
+		var tsz := UI.button("TOUCH BUTTONS: " + str(s.get("touch_size", "medium")).to_upper(), 22)
+		tsz.pressed.connect(func():
+			var o: Array = TouchControls.SIZE_ORDER
+			s.touch_size = o[(o.find(s.get("touch_size", "medium")) + 1) % o.size()]
+			Game.save()
+			_settings())
+		var trow := HBoxContainer.new()
+		trow.add_theme_constant_override("separation", 10)
+		tsz.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		trow.add_child(tsz)
+		v.add_child(trow)
+		var tal := UI.button("TOUCH OPACITY: %d%%" % int(round(float(s.get("touch_alpha", 0.55)) * 100.0)), 22)
+		tal.pressed.connect(func():
+			var o: Array = TouchControls.OPACITY_ORDER
+			var i := 0
+			for k in o.size():
+				if absf(o[k] - float(s.get("touch_alpha", 0.55))) < 0.01:
+					i = k
+			s.touch_alpha = o[(i + 1) % o.size()]
+			Game.save()
+			_settings())
+		tal.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		trow.add_child(tal)
 	var ba := UI.button("AIM ASSIST: " + str(s.get("aim_assist", "normal")).to_upper(), 22)
 	ba.pressed.connect(func():
 		var o: Array = Game.AIM_ORDER

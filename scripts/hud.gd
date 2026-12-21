@@ -36,6 +36,7 @@ var reticle: Control
 var pause_box: Control
 var status_lbl: Label
 var perks_lbl: Label
+var _touch := TouchControls.wanted()
 var combo_lbl: Label
 var lives_lbl: Label
 var score_lbl: Label
@@ -171,7 +172,9 @@ func _status_panel() -> void:
 	h3.add_child(UI.label("ENERGY", 16, Color(0.8, 0.8, 0.8), false))
 	energy_bar = UI.bar(Color(0.75, 0.35, 1.0), 290, 12)
 	h3.add_child(energy_bar)
-	v.add_child(UI.label("%s SHIELD 50 · %s FREEZE 35 · %s JUMP 15" % [_key_name("energy_shield"), _key_name("energy_freeze"), _key_name("energy_jump")], 14, Color(0.78, 0.65, 1.0), false))
+	# key hints mean nothing on a phone: the touch ENERGY wheel shows the moves instead
+	if not TouchControls.wanted():
+		v.add_child(UI.label("%s SHIELD 50 · %s FREEZE 35 · %s JUMP 15" % [_key_name("energy_shield"), _key_name("energy_freeze"), _key_name("energy_jump")], 14, Color(0.78, 0.65, 1.0), false))
 	lives_lbl = UI.label("", 18, Color(1, 0.85, 0.5), true)
 	v.add_child(lives_lbl)
 	status_lbl = UI.label("", 18, Color(0.6, 0.9, 1.0), true)
@@ -365,7 +368,7 @@ func special_tip() -> void:
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.custom_minimum_size = Vector2(370, 0)
 	v.add_child(l)
-	var l2 := UI.label("[%s] Activate  •  2 charges max\nRecharge over time or with a kill." % _sp_key(), 19, Color(0.6, 1, 0.65), true)
+	var l2 := UI.label(("Tap the bolt button" if _touch else "[%s] Activate" % _sp_key()) + "  •  2 charges max\nRecharge over time or with a kill.", 19, Color(0.6, 1, 0.65), true)
 	l2.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l2.custom_minimum_size = Vector2(370, 0)
 	v.add_child(l2)
@@ -661,7 +664,7 @@ func tick(dt: float) -> void:
 	arrows.queue_redraw()
 	_missile_warning(dt)
 	var per: float = 16.0 * Game.special_mul()
-	sp_lbl.text = "%s  [%s]   %s" % [p.def.get("sp", "SPECIAL"), _sp_key(), ("READY x%d" % p.sig.n) if p.sig.n > 0 else "CHARGING"]
+	sp_lbl.text = "%s  %s  %s" % [p.def.get("sp", "SPECIAL"), "" if _touch else "[%s] " % _sp_key(), ("READY x%d" % p.sig.n) if p.sig.n > 0 else "CHARGING"]
 	sp_bar.value = 100.0 if p.sig.n >= p.sig.max else p.sig.t / per * 100.0
 	_ready_t -= dt
 	sp_box.modulate = Color(1, 1, 1, 1) * (1.0 + (0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.02)) * 0.6 if _ready_t > 0.0 else 1.0)
