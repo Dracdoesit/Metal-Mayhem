@@ -592,7 +592,7 @@ func _process(dt: float) -> void:
 	var ratio0 := clampf(hp / max_hp, 0.0, 1.0)
 	# damage shows: soot and scorch build up and the panels dent as armor drops
 	var ch := 1.0 if dead else clampf((0.75 - ratio0) * 0.7, 0.0, 0.5)
-	var dn := 1.0 if dead else clampf((1.0 - ratio0) * 1.1, 0.0, 1.0)
+	var dn := 1.0 if dead else maxf(clampf((1.0 - ratio0) * 1.1, 0.0, 1.0), crash_dent)
 	for m in damage_materials:
 		m.set_shader_parameter("hit_flash", hit_flash)
 		if m.shader != MK._shader:
@@ -727,6 +727,12 @@ func _update_ice() -> void:
 func heal(amount: float) -> void:
 	hp = minf(max_hp, hp + amount)
 
+## Extra panel denting from hard crashes, on top of the dents that follow armor loss.
+var crash_dent := 0.0
+
+func _crash_dent(closing: float) -> void:
+	crash_dent = minf(1.0, crash_dent + clampf((closing - 10.0) / 50.0, 0.0, 0.35))
+
 func _die(killer) -> void:
 	if dead:
 		return
@@ -790,6 +796,8 @@ func _on_body_entered(other: Node) -> void:
 			dmg_to_other *= 0.5
 		other.take_damage(dmg_to_other, self, "ram")
 		take_damage(dmg_to_me, other, "ram")
+		_crash_dent(closing)
+		other._crash_dent(closing)
 		var p: Vector3 = (global_position + other.global_position) / 2.0 + Vector3(0, 1.0, 0)
 		M.fx.sparks(p, int(clampf(closing, 10, 60)))
 		M.fx.flash(p, Color(1, 0.7, 0.3), 3.0, 10.0, 0.2)
@@ -806,6 +814,7 @@ func _on_body_entered(other: Node) -> void:
 			var p := global_position + prev_vel.normalized() * 2.0 + Vector3(0, 0.8, 0)
 			M.fx.sparks(p, int(closing))
 			Sfx.play("impact", p, -4.0)
+			_crash_dent(closing * 0.8)
 			if other.has_method("hit_by_car"):
 				other.hit_by_car(self, closing)
 			if closing > 22.0:

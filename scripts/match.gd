@@ -588,8 +588,13 @@ func _update_bullets(dt: float) -> void:
 				col.take_hit(b.dmg, b.owner)
 				fx.sparks(hit.position, 3)
 			else:
-				if randf() < 0.3:
-					fx.sparks(hit.position, 3)
+				if b.owner == player or randf() < 0.3:
+					fx.sparks(hit.position, 4)
+					fx.bullet_mark(hit.position, hit.normal)
+				if b.owner == player and randf() < 0.3:
+					fx.puff(hit.position, 0.35)
+				if randf() < 0.12:
+					Sfx.play("ricochet", hit.position, -12.0)
 			b.mesh.visible = false
 			continue
 		if b.life <= 0.0:
@@ -679,6 +684,9 @@ func hit_test(kinds: Array) -> void:
 			pos.y = arena.ground_height(pos.x, pos.z) + 1.2
 			foe.hp = foe.max_hp
 			foe.dead = false
+			for n in foe.get_children():
+				if n.is_in_group("wreck_fx"):
+					n.queue_free()
 			foe.global_transform = Transform3D(Basis(Vector3.UP, player.rotation.y + PI / 2 if cs[2] else player.rotation.y), pos)
 			foe.linear_velocity = (player.global_basis.x * 14.0) if cs[2] else Vector3.ZERO
 			await get_tree().create_timer(0.3).timeout
@@ -1362,8 +1370,39 @@ func on_player_hit(amount: float) -> void:
 	hud.damage_flash(clampf(amount / 25.0, 0.15, 1.0))
 	shake(clampf(amount / 30.0, 0.1, 0.6))
 
+## A wreck keeps burning for a while and its fuel tank goes up a moment later.
+func _burning_wreck(c: Car) -> void:
+	var fl := FX.particles("flames", 26, 0.8, "add", FX.tex_puff(), 1.4)
+	fl.emitting = true
+	fl.add_to_group("wreck_fx")
+	c.add_child(fl)
+	fl.position = Vector3(0, 1.2, 0)
+	var sm := FX.particles("damage_smoke", 20, 3.0, "mix", FX.tex_puff(), 2.2)
+	sm.emitting = true
+	sm.add_to_group("wreck_fx")
+	c.add_child(sm)
+	sm.position = Vector3(0, 1.8, 0)
+	var glow := OmniLight3D.new()
+	glow.light_color = Color(1.0, 0.5, 0.15)
+	glow.light_energy = 2.2
+	glow.omni_range = 9.0
+	glow.position = Vector3(0, 1.5, 0)
+	glow.add_to_group("wreck_fx")
+	c.add_child(glow)
+	get_tree().create_timer(randf_range(1.6, 2.6), false).timeout.connect(func():
+		if is_instance_valid(c):
+			fx.explosion(c.center() + Vector3(0, 0.8, 0), 1.3, Color(1.0, 0.6, 0.2))
+			Sfx.play("explode_small", c.global_position, 2.0)
+			shake_at(c.global_position, 0.5, 45.0))
+	get_tree().create_timer(9.0, false).timeout.connect(func():
+		if is_instance_valid(fl):
+			fl.emitting = false
+		if is_instance_valid(glow):
+			create_tween().tween_property(glow, "light_energy", 0.0, 2.0))
+
 func on_car_died(c: Car, killer) -> void:
 	c.burst()
+	_burning_wreck(c)
 	fx.explosion(c.center(), 2.6 if not c.is_boss else 4.5)
 	fx.explosion(c.center() + Vector3(0, 1.5, 0), 1.2)
 	Sfx.play("explode_big", c.global_position, 6.0)
@@ -1693,6 +1732,12 @@ func _end(r: String) -> void:
 	state_t = 0.0
 	result = r
 	Engine.time_scale = 0.4
+	if r == "win" and not Net.online:
+		# the final kill plays in slow motion, then eases back to the results pace
+		Engine.time_scale = 0.2
+		var tw := create_tween().set_ignore_time_scale(true)
+		tw.tween_interval(1.2)
+		tw.tween_method(func(v): if state == "end": Engine.time_scale = v, 0.2, 0.4, 0.8)
 	if not mission.is_empty():
 		hud.big("MISSION COMPLETE" if r == "win" else ("TIME'S UP" if m_time <= 0.0 else "MISSION FAILED"), 3.0)
 	elif r == "win":
