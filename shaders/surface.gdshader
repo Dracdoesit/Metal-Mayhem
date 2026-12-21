@@ -78,7 +78,7 @@ void fragment() {
 		col = mix(col, stripe_color, s);
 	}
 	col = mix(col, albedo2, gm * grime);
-	col *= 0.82 + 0.36 * n2.b;
+	col *= 1.0 + (n2.b - 0.5) * mix(0.36, 0.05, clearcoat_amt);
 	float ck = smoothstep(0.55, 0.85, n1.a) * cracks;
 	col *= 1.0 - ck * 0.75;
 	col *= 1.0 - pl * 0.55;
@@ -97,7 +97,11 @@ void fragment() {
 	float r = roughness + (n2.g - 0.5) * rough_var + gm * grime * 0.3 + ck * 0.2;
 	r = mix(r, 0.08, wet * smoothstep(0.35, 0.6, n1.r));
 	r = mix(r, 0.15, frozen);
-	ROUGHNESS = clamp(r, 0.04, 1.0);
+	// Dirt and exposed metal interrupt the gloss instead of reflecting through damage.
+	float abrasion = clamp(scuff + wear + char_amount + gm * grime, 0.0, 1.0);
+	CLEARCOAT = clearcoat_amt * (1.0 - abrasion) * (1.0 - cloak);
+	CLEARCOAT_ROUGHNESS = mix(0.13, 0.55, abrasion);
+	ROUGHNESS = clamp(r + 0.32 * abrasion * clearcoat_amt, 0.04, 1.0);
 	NORMAL_MAP = mono(normal_tex, p * 1.7, w).rgb;
 	NORMAL_MAP_DEPTH = normal_strength * (1.0 + ck * 2.0) * (0.3 + 0.7 * dist_fade);
 	EMISSION = emission_color * emission_energy + vec3(1.0, 0.85, 0.7) * hit_flash * 0.5;

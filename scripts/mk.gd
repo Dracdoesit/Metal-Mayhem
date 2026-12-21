@@ -110,6 +110,25 @@ static func photo(name: String, tint := Color.WHITE, scale := 0.25, opts := {}) 
 static func paint(color: Color) -> ShaderMaterial:
 	return surf(color, {"metallic": 0.25, "roughness": 0.38, "rough_var": 0.2, "grime": 0.3, "clearcoat": 0.7, "edge_wear": 0.5, "variation": 0.12, "tex_scale": 0.5, "normal_strength": 0.25})
 
+# Automotive topcoat and tinted, opaque cabin glass. Keep scenery materials separate.
+static func auto_paint(color: Color) -> ShaderMaterial:
+	return surf(color, {"metallic": 0.42, "roughness": 0.265, "rough_var": 0.08,
+		"grime": 0.09, "clearcoat": 0.88, "edge_wear": 0.08, "variation": 0.04,
+		"tex_scale": 0.5, "normal_strength": 0.045})
+
+static func cabin_glass() -> StandardMaterial3D:
+	if not _mat_cache.has("cabin_glass"):
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color("152a3b")
+		m.metallic = 0.28
+		m.metallic_specular = 0.65
+		m.roughness = 0.16
+		m.clearcoat_enabled = true
+		m.clearcoat = 0.62
+		m.clearcoat_roughness = 0.14
+		_mat_cache["cabin_glass"] = m
+	return _mat_cache["cabin_glass"]
+
 static func metal(color := Color(0.32, 0.31, 0.3), rough := 0.45) -> ShaderMaterial:
 	return surf(color, {"metallic": 0.9, "roughness": rough, "grime": 0.4, "edge_wear": 0.35, "variation": 0.2, "tex_scale": 0.6, "normal_strength": 0.4})
 
