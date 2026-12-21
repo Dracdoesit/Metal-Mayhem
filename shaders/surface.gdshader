@@ -30,11 +30,22 @@ uniform float char_amount = 0.0;
 uniform float cloak = 0.0;
 uniform float frozen = 0.0;
 uniform float dent = 0.0;     // battle damage: dents the panels and scuffs the paint
+uniform float dent_geo = 1.0; // 0 on wheels, so only the bodywork changes shape
 
 varying vec3 tp_pos;
 varying vec3 tp_nrm;
 
 void vertex() {
+	if (dent > 0.0 && dent_geo > 0.0 && !world_space) {
+		// crumple: vertices sink toward the part's centre in uneven lumps. The offset
+		// depends only on position, so vertices shared by a hard edge move together.
+		float len = length(VERTEX);
+		if (len > 0.05) {
+			float n = textureLod(noise_tex, VERTEX.xz * 0.37 + VERTEX.y * 0.21, 0.0).r;
+			float d = dent * dent_geo * 0.065 * smoothstep(0.35, 0.8, n);
+			VERTEX -= (VERTEX / len) * d * clamp(len / 0.4, 0.0, 1.0);
+		}
+	}
 	if (world_space) {
 		tp_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 		tp_nrm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);

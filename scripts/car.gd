@@ -41,6 +41,7 @@ var zone_t := ""
 var zone_hit_cd := 0.0
 var air_t := 0.0
 var flip_t := 0.0
+var stuck_t := 0.0
 var prev_vel := Vector3.ZERO
 var boosting := false
 var qturn := 0.0          # yaw left to turn in a quick 180
@@ -178,10 +179,16 @@ func setup(k: String, player: bool, hp_mul := 1.0) -> void:
 				a.mirror = b
 	_engine_n = maxi(1, n_drive)
 	var copies := {}
+	var wheel_copies := {}
+	var wheel_meshes := []
+	for wn in wheel_nodes:
+		wheel_meshes.append_array(_all_meshes(wn))
 	for mi in _all_meshes(self):
 		meshes.append(mi)
-		MK.damage_material(mi, copies)
-	damage_materials.assign(copies.values())
+		MK.damage_material(mi, wheel_copies if mi in wheel_meshes else copies)
+	for m in wheel_copies.values():
+		m.set_shader_parameter("dent_geo", 0.0)
+	damage_materials.assign(copies.values() + wheel_copies.values())
 	# effects
 	smoke_fx = FX.damage_smoke()
 	smoke_fx.emitting = false
@@ -437,6 +444,9 @@ func _physics_process(dt: float) -> void:
 	if frozen > 0.0:
 		throttle = 0.0
 		steer_in = 0.0
+	var hd: Dictionary = Game.handling() if is_player else Game.HANDLING.arcade
+	if is_player:
+		steer_in = clampf(steer_in * float(Game.settings.get("steer_sens", 1.0)), -1.3, 1.3)
 	if stun > 0.0:
 		steer_in += sin(Time.get_ticks_msec() * 0.02) * 0.6
 	# turbo
@@ -482,7 +492,7 @@ func _physics_process(dt: float) -> void:
 	var max_steer: float = def.steer * 1.15 * lerpf(1.0, 0.5, spd_ratio)
 	if hand:
 		max_steer = def.steer * 1.1
-	steering = move_toward(steering, steer_in * max_steer, 6.0 * dt)
+	steering = move_toward(steering, steer_in * max_steer, hd.rate * dt)
 	# grip / handbrake drift
 	var ice := zone_t == "ice"
 	var grip_mul := 0.45 if ice else 1.0
@@ -513,19 +523,22 @@ func _physics_process(dt: float) -> void:
 				boost = minf(100.0, boost + 22.0 * dt)
 				drift_t += dt
 			# help the car rotate into the slide
-			apply_torque(up * steer_in * mass * 7.5 * clampf(absf(sf) / 12.0, 0.0, 1.0))
-			apply_central_force(-right * lat * mass * 0.6)
+			apply_torque(up * steer_in * mass * hd.drift * clampf(absf(sf) / 12.0, 0.0, 1.0))
+			apply_central_force(-right * lat * mass * hd.slide)
+			# keep the slide moving: throttle pushes along the direction of travel
+			if throttle > 0.0 and vel.length() > 6.0:
+				apply_central_force(vel.normalized() * throttle * mass * 5.0)
 		else:
 			# light arcade grip on top of the tires, so slides settle instead of spinning out
-			var g := (LAT_ASSIST if not ice else 0.3)
+			var g := (float(hd.grip) if not ice else 0.3)
 			apply_central_force(-right * lat * mass * g)
 			drifting = absf(lat) > 7.0
 			# yaw assist: the car answers the wheel immediately, arcade style
-			var want_yaw = steer_in * def.steer * 2.6 * clampf(absf(sf) / 8.0, 0.0, 1.0) * signf(sf if absf(sf) > 0.5 else 1.0)
+			var want_yaw = steer_in * def.steer * hd.yaw * 1.18 * clampf(absf(sf) / 8.0, 0.0, 1.0) * signf(sf if absf(sf) > 0.5 else 1.0)
 			var cur_yaw := angular_velocity.dot(up)
 			apply_torque(up * (want_yaw - cur_yaw) * mass * 2.2)
 		# anti-roll: gently pull the body upright so ramming rarely tips cars over
-		apply_torque(up.cross(Vector3.UP) * mass * 4.5)
+		apply_torque(up.cross(Vector3.UP) * mass * float(hd.roll))
 		# downforce keeps it planted
 		apply_central_force(-up * mass * minf(sf * sf * 0.014, 24.0))
 		air_t = 0.0
@@ -539,6 +552,21 @@ func _physics_process(dt: float) -> void:
 		angular_velocity *= 1.0 - 1.5 * dt
 		if slam and linear_velocity.y < 0:
 			apply_central_force(Vector3.DOWN * mass * 40.0)
+	# collision recovery: the player pinned against a wall with the pedal down gets
+	# pulled back out and turned away after a moment
+	if is_player and playing and absf(throttle) > 0.5 and speed() < 3.0 and frozen <= 0.0 and _touching_scenery(signf(throttle)):
+		stuck_t += dt
+		if stuck_t > 1.6:
+			stuck_t = 0.0
+			var back := -fwd * signf(throttle)
+			back.y = 0.0
+			global_transform = Transform3D(Basis(Vector3.UP, heading() + 0.6 * (1.0 if randf() < 0.5 else -1.0)), global_position + back.normalized() * 2.5 + Vector3(0, 0.6, 0))
+			linear_velocity = Vector3.ZERO
+			angular_velocity = Vector3.ZERO
+			if M:
+				M.hud.toast("UNSTUCK")
+	else:
+		stuck_t = maxf(0.0, stuck_t - dt * 0.5)
 	# self-righting
 	if up.y < 0.35 and speed() < 6.0:
 		flip_t += dt
@@ -607,7 +635,7 @@ func _process(dt: float) -> void:
 		m.transparency = 0.82 if cloak > 0.0 else 0.0
 	var ratio := hp / max_hp
 	smoke_fx.emitting = not dead and ratio < 0.5
-	fire_fx.emitting = dead or burn > 0.0 or ratio < 0.22
+	fire_fx.emitting = (dead and not wreck_out) or (not dead and (burn > 0.0 or ratio < 0.22))
 	for b in boost_fx:
 		b.emitting = boosting and not dead
 	# dust off dirt and snow at speed; tire smoke off asphalt when sliding
@@ -729,9 +757,27 @@ func heal(amount: float) -> void:
 
 ## Extra panel denting from hard crashes, on top of the dents that follow armor loss.
 var crash_dent := 0.0
+## Set when a wreck's fire has burnt out.
+var wreck_out := false
 
 func _crash_dent(closing: float) -> void:
 	crash_dent = minf(1.0, crash_dent + clampf((closing - 10.0) / 50.0, 0.0, 0.35))
+
+## True when a wall or building is right against the nose (or the tail when reversing).
+func _touching_scenery(dir_sign: float) -> bool:
+	var d := forward()
+	d.y = 0.0
+	var from := global_position + Vector3(0, 0.8, 0)
+	var space := get_world_3d().direct_space_state
+	# a fan of rays, so a car wedged at an angle against a wall counts too
+	for ang in [0.0, 0.6, -0.6, 1.1, -1.1]:
+		var dir := d.normalized().rotated(Vector3.UP, ang) * dir_sign
+		var q := PhysicsRayQueryParameters3D.create(from, from + dir * (3.6 if ang == 0.0 else 3.0), 1)
+		q.exclude = [get_rid()]
+		var hit := space.intersect_ray(q)
+		if not hit.is_empty() and hit.collider is StaticBody3D:
+			return true
+	return false
 
 func _die(killer) -> void:
 	if dead:

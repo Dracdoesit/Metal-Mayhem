@@ -438,32 +438,70 @@ func sparks(pos: Vector3, n := 20, color := Color(1, 0.7, 0.3)) -> void:
 	q.size = Vector2(0.12, 0.7)
 	_oneshot(sp, pos, 0.7)
 
-var _marks: Array[Decal] = []
+
+## Bullet chip: a dark pitted core with a few cracks running out of it, drawn once.
+static func _chip_tex() -> Texture2D:
+	var n := 64
+	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var c := Vector2(n / 2.0, n / 2.0)
+	for y in n:
+		for x in n:
+			var d := Vector2(x, y).distance_to(c) / (n / 2.0)
+			# dark pit in the middle, a ring of pale chipped surface around it
+			var a := clampf((0.62 - d) / 0.12, 0.0, 1.0)
+			if a > 0.0:
+				var g := 0.05 + rng.randf() * 0.06
+				if d > 0.26:
+					g = 0.55 + rng.randf() * 0.2
+					a *= 0.85 if rng.randf() < 0.8 else 0.0
+				img.set_pixel(x, y, Color(g, g * 0.97, g * 0.92, a))
+	for k in 7:
+		var ang := rng.randf() * TAU
+		var len := rng.randf_range(0.35, 0.9) * n / 2.0
+		for i in int(len):
+			var p := c + Vector2(cos(ang), sin(ang)) * i
+			ang += rng.randf_range(-0.25, 0.25)
+			if p.x >= 0 and p.y >= 0 and p.x < n and p.y < n:
+				img.set_pixel(int(p.x), int(p.y), Color(0.05, 0.05, 0.05, 1.0 - float(i) / len * 0.7))
+	return ImageTexture.create_from_image(img)
 var _mark_i := 0
 
-## A small dark chip where a bullet struck a wall or the road (a ring of 48 reused decals).
+## A small dark chip where a bullet struck a wall or the road: a ring of 64 reused quads in
+## one MultiMesh (one draw call), laid flat on the surface just off it.
+var _mm: MultiMesh
+
 func bullet_mark(pos: Vector3, normal: Vector3) -> void:
-	if _marks.is_empty():
-		var tex := tex_soft()
-		for i in 48:
-			var d := Decal.new()
-			d.texture_albedo = tex
-			d.modulate = Color(0.05, 0.04, 0.035, 0.85)
-			d.size = Vector3(0.45, 0.6, 0.45)
-			d.upper_fade = 0.2
-			d.lower_fade = 0.2
-			d.visible = false
-			add_child(d)
-			_marks.append(d)
-	var d := _marks[_mark_i]
-	_mark_i = (_mark_i + 1) % _marks.size()
-	d.global_position = pos
+	if _mm == null:
+		var q := QuadMesh.new()
+		q.size = Vector2(0.7, 0.7)
+		var m := StandardMaterial3D.new()
+		m.albedo_texture = _chip_tex()
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS
+		m.roughness = 1.0
+		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		q.material = m
+		_mm = MultiMesh.new()
+		_mm.transform_format = MultiMesh.TRANSFORM_3D
+		_mm.mesh = q
+		_mm.instance_count = 64
+		for i in 64:
+			_mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ZERO), Vector3.ZERO))
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = _mm
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mmi.top_level = true
+		add_child(mmi)
+		mmi.global_transform = Transform3D.IDENTITY
 	var n := normal.normalized() if normal.length() > 0.1 else Vector3.UP
-	# a decal projects along its local -Y, so point local +Y out of the surface
-	var ref := Vector3.FORWARD if absf(n.dot(Vector3.FORWARD)) < 0.9 else Vector3.RIGHT
+	# a QuadMesh faces +Z, so turn local +Z out of the surface, with a random spin
+	var ref := Vector3.UP if absf(n.y) < 0.9 else Vector3.FORWARD
 	var x := ref.cross(n).normalized()
-	d.global_basis = Basis(x, n, x.cross(n).normalized())
-	d.visible = true
+	var b := Basis(x, n.cross(x), n).rotated(n, randf() * TAU).scaled(Vector3.ONE * randf_range(0.7, 1.3))
+	_mm.set_instance_transform(_mark_i, Transform3D(b, pos + n * 0.015))
+	_mark_i = (_mark_i + 1) % 64
 
 func puff(pos: Vector3, size := 1.0) -> void:
 	var sm := particles("dust", 6, 1.2, "mix", tex_puff(), 1.2 * size, true)

@@ -434,8 +434,9 @@ func _update_camera(dt: float) -> void:
 		return
 	if player.dead and is_instance_valid(_killer_cam_target()):
 		t = _killer_cam_target()
-	var dist: float = t.def.get("cam_dist", 14.0 if t.is_boss else 10.0)
-	var h: float = t.def.get("cam_h", 6.0 if t.is_boss else 4.0)
+	var cmul := float(Game.settings.get("cam_dist", 1.0))
+	var dist: float = t.def.get("cam_dist", 14.0 if t.is_boss else 10.0) * cmul
+	var h: float = t.def.get("cam_h", 6.0 if t.is_boss else 4.0) * lerpf(1.0, cmul, 0.7)
 	var target_yaw := t.heading()
 	var v := t.linear_velocity
 	if v.length() > 6.0 and t.fwd_speed() < -3.0:
@@ -512,7 +513,7 @@ func _fire_mg(c: Car) -> void:
 	var from := c.muzzle(c.mg_side)
 	var dir := c.forward()
 	# the player's gun locks on a little more generously than the bots'
-	var tgt := forward_target(c, 0.3 if c.is_player else 0.22, 130.0 if c.is_player else 110.0)
+	var tgt := forward_target(c, float(Game.AIM_CONE.get(Game.settings.get("aim_assist", "normal"), 0.3)) if c.is_player else 0.22, 130.0 if c.is_player else 110.0)
 	if tgt:
 		var aim := (tgt.center() + tgt.linear_velocity * (from.distance_to(tgt.center()) / 260.0) - from).normalized()
 		if c.ai:
@@ -590,6 +591,7 @@ func _update_bullets(dt: float) -> void:
 			else:
 				if b.owner == player or randf() < 0.3:
 					fx.sparks(hit.position, 4)
+				if b.owner == player or randf() < 0.08:
 					fx.bullet_mark(hit.position, hit.normal)
 				if b.owner == player and randf() < 0.3:
 					fx.puff(hit.position, 0.35)
@@ -684,6 +686,7 @@ func hit_test(kinds: Array) -> void:
 			pos.y = arena.ground_height(pos.x, pos.z) + 1.2
 			foe.hp = foe.max_hp
 			foe.dead = false
+			foe.wreck_out = false
 			for n in foe.get_children():
 				if n.is_in_group("wreck_fx"):
 					n.queue_free()
@@ -1395,8 +1398,12 @@ func _burning_wreck(c: Car) -> void:
 			Sfx.play("explode_small", c.global_position, 2.0)
 			shake_at(c.global_position, 0.5, 45.0))
 	get_tree().create_timer(9.0, false).timeout.connect(func():
+		if is_instance_valid(c):
+			c.wreck_out = true
 		if is_instance_valid(fl):
 			fl.emitting = false
+		if is_instance_valid(sm):
+			sm.emitting = false
 		if is_instance_valid(glow):
 			create_tween().tween_property(glow, "light_energy", 0.0, 2.0))
 
