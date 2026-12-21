@@ -424,7 +424,11 @@ func explosion(pos: Vector3, size := 1.0, color := Color(1.0, 0.55, 0.2)) -> voi
 		db.draw_pass_1 = bm
 		db.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		_oneshot(db, pos, 2.2)
-	flash(pos + Vector3(0, 1.5, 0), color, 6.0 * size, 14.0 + 10.0 * size, 0.5)
+	# the blast lights up the walls around it, then a smaller fire glow lingers
+	flash(pos + Vector3(0, 2.0, 0), color, 10.0 * size, 22.0 + 18.0 * size, 0.6)
+	if size >= 1.0:
+		get_tree().create_timer(0.25, false).timeout.connect(func():
+			flash(pos + Vector3(0, 1.0, 0), Color(1.0, 0.45, 0.12), 3.0 * size, 12.0 + 6.0 * size, 1.6))
 	shockwave(pos, 6.0 * size + 4.0, color)
 	scorch(pos, 3.0 + 2.5 * size)
 
