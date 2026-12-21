@@ -224,6 +224,21 @@ func _spawn(k: String, is_player: bool, pos: Vector3, hp_mul: float, head = null
 		ais.append(a)
 	if is_player:
 		c.engine_snd.attenuation_model = AudioStreamPlayer3D.ATTENUATION_DISABLED
+	else:
+		# a bright marker over every enemy, shown only when far, so cars stand out at 100 m
+		var mk := Label3D.new()
+		mk.text = "▼"
+		mk.font_size = 56
+		mk.outline_size = 10
+		mk.modulate = Color(1.0, 0.25, 0.15) if not c.is_boss else Color(1.0, 0.1, 0.6)
+		mk.outline_modulate = Color(0, 0, 0, 0.8)
+		mk.fixed_size = true
+		mk.pixel_size = 0.0018
+		mk.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		mk.position = Vector3(0, 4.2 if not c.is_boss else 7.0, 0)
+		mk.visible = false
+		c.add_child(mk)
+		c.set_meta("far_marker", mk)
 	return c
 
 func _exit_tree() -> void:
@@ -270,10 +285,65 @@ func _process(dt: float) -> void:
 	arena.tick(dt, cam.global_position)
 	_update_camera(dt)
 	hud.tick(dt)
+	for c in cars:
+		if c.has_meta("far_marker"):
+			var mk: Label3D = c.get_meta("far_marker")
+			mk.visible = not c.dead and state == "play" and c.global_position.distance_to(cam.global_position) > 40.0
+
+## Power crates: every 50 s (first at 30 s) a crate lands at the pad nearest the arena
+## centre: full special, 2 power missiles and half armor back. A light beacon marks it.
+var _crate_t := 30.0
+
+func _crate_tick(dt: float) -> void:
+	if Net.online or arena.pads.is_empty():
+		return
+	_crate_t -= dt
+	if _crate_t > 0.0:
+		return
+	_crate_t = 50.0
+	var best: Vector3 = arena.pads[0].pos
+	for p in arena.pads:
+		if Vector2(p.pos.x, p.pos.z).length() < Vector2(best.x, best.z).length():
+			best = p.pos
+	var pos := best + Vector3(4.0, 0.0, 0.0)
+	pos.y = arena.ground_height(pos.x, pos.z)
+	var n := Node3D.new()
+	add_child(n)
+	n.global_position = pos + Vector3(0, 1.4, 0)
+	var gold := Color(1.0, 0.78, 0.15)
+	MK.add(n, MK.box(Vector3(1.6, 1.6, 1.6)), MK.glow(gold, 2.5))
+	var beam := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.9
+	cm.bottom_radius = 0.9
+	cm.height = 80.0
+	beam.mesh = cm
+	var bm := StandardMaterial3D.new()
+	bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	bm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	bm.albedo_color = Color(1.0, 0.8, 0.2, 0.35)
+	bm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	beam.material_override = bm
+	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	beam.position = Vector3(0, 40.0, 0)
+	n.add_child(beam)
+	var tag := Arena.pickup_label("crate", gold)
+	tag.text = "POWER CRATE"
+	tag.position = Vector3(0, 2.2, 0)
+	n.add_child(tag)
+	var l := OmniLight3D.new()
+	l.light_color = gold
+	l.light_energy = 3.0
+	l.omni_range = 10.0
+	n.add_child(l)
+	drops.append({"pos": pos, "type": "crate", "node": n, "life": 45.0, "taken": false})
+	hud.big("POWER CRATE AT THE CENTRE", 1.6)
+	Sfx.play("horn", null, -6.0, 1.3)
 
 func _physics_process(dt: float) -> void:
 	if state == "play":
 		match_time += dt
+		_crate_tick(dt)
 	if state != "intro" or true:
 		_player_input()
 	for a in ais:
@@ -372,6 +442,21 @@ func _unhandled_input(e: InputEvent) -> void:
 		if ch != "":
 			_combo_key(ch)
 			return
+	for si in Data.WEAPON_ORDER.size():
+		if e.is_action_pressed("slot_%d" % (si + 1)):
+			var w: String = Data.WEAPON_ORDER[si]
+			if player.has_ammo(w):
+				player.sel = w
+				Sfx.play("click", null, -6.0)
+			else:
+				hud.toast(Data.WEAPONS[w].name + ": EMPTY" if Data.WEAPONS.has(w) and Data.WEAPONS[w].has("name") else "EMPTY")
+			get_viewport().set_input_as_handled()
+			return
+	for em in [["energy_shield", "shield"], ["energy_freeze", "freeze"], ["energy_jump", "jump"]]:
+		if e.is_action_pressed(em[0]):
+			_energy_move(em[1])
+			get_viewport().set_input_as_handled()
+			return
 	if e.is_action_pressed("weapon_next"):
 		player.cycle_weapon(1)
 		Sfx.play("click", null, -6.0)
@@ -397,6 +482,22 @@ func _resume() -> void:
 func _unpause() -> void:
 	get_tree().paused = false
 	hud.show_pause(false)
+
+## An energy move by id, from its single key: same cost and effect as typing its combo.
+func _energy_move(id: String) -> void:
+	if state != "play" or player.dead:
+		return
+	for cb in Data.COMBOS:
+		if cb.id == id:
+			if player.energy >= cb.cost and player.frozen <= 0.0:
+				player.energy -= cb.cost
+				combo(player, cb.id, false)
+				if Net.online:
+					Net.send_combo(cb.id)
+				hud.toast(cb.name)
+			else:
+				hud.toast("NOT ENOUGH ENERGY")
+			return
 
 func _combo_key(k: String) -> void:
 	combo_buf = (combo_buf + k).right(4)
@@ -1323,6 +1424,14 @@ func _update_pickups() -> void:
 func _give(c: Car, type: String) -> bool:
 	var took := false
 	match type:
+		"crate":
+			c.sig.n = c.sig.max
+			c.weapons["power"] = c.weapons.get("power", 0) + 2
+			c.hp = minf(c.max_hp, c.hp + c.max_hp * 0.5)
+			if c == player:
+				hud.big("POWER CRATE!", 1.2)
+				Sfx.play("pickup", c.global_position, 2.0)
+			took = true
 		"health":
 			if c.hp < c.max_hp:
 				c.heal(c.max_hp * 0.4)
@@ -1465,6 +1574,7 @@ func on_car_died(c: Car, killer) -> void:
 				o.take_damage(9999.0, null, "boss")
 
 func boss_phase(c: Car) -> void:
+	hitstop(0.2)
 	hud.big(c.display_name() + " IS ENRAGED", 1.6)
 	Sfx.play("horn", null, 0.0, 0.8)
 	shake(0.7)
@@ -1872,20 +1982,32 @@ func online_over(scores: Dictionary) -> void:
 	Engine.time_scale = 0.6
 	hud.big("YOU WIN!" if win else ("%s WINS" % top[0][1] if top.size() > 0 else "MATCH OVER"), 3.0)
 
+## Freeze-frame for the big moments only (kills, power missile hits, turbo rams, boss
+## phases). A cooldown stops them stacking, and each new one replaces the last timer.
+var _hitstop_next := 0
+var _hitstop_id := 0
+const HITSTOP_SCALE := 0.15
+
 func hitstop(dur: float) -> void:
-	if Net.online:
+	if Net.online or state != "play":
 		return
-	if state != "play":
+	var now := Time.get_ticks_msec()
+	if now < _hitstop_next:
 		return
-	Engine.time_scale = 0.04
+	_hitstop_next = now + 400 + int(dur * 1000.0)
+	_hitstop_id += 1
+	var id := _hitstop_id
+	Engine.time_scale = HITSTOP_SCALE
 	get_tree().create_timer(dur, true, false, true).timeout.connect(func():
-		if state == "play":
+		if id == _hitstop_id and state == "play" and Engine.time_scale == HITSTOP_SCALE:
 			Engine.time_scale = 1.0)
 
 func drift_reward(c: Car, t: float) -> void:
 	hud.toast("DRIFT  +TURBO" if t < 2.5 else "MEGA DRIFT  +TURBO")
 
 func ram_callout(pl: Car, dealt: float, turbo: bool) -> void:
+	if turbo:
+		hitstop(0.12)
 	hud.big("TURBO RAM!" if turbo else "RAM!", 0.7)
 	add_score(int(dealt * (3.0 if turbo else 2.0)), "RAM")
 	st["rams"] = int(st.get("rams", 0)) + 1
@@ -1902,8 +2024,8 @@ func player_hit_enemy(target: Car, amount: float, kind: String) -> void:
 	if amount >= 8.0 or _dmg_acc[target] >= 12.0:
 		_damage_number(target, _dmg_acc[target], amount >= 8.0)
 		_dmg_acc[target] = 0.0
-	if amount >= 15.0:
-		hitstop(0.05)
+	if kind == "power":
+		hitstop(0.14)
 
 func _damage_number(target: Car, amt: float, big: bool) -> void:
 	var l := Label3D.new()
