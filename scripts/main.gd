@@ -672,6 +672,14 @@ func _select(mode: String) -> void:
 	v.add_child(bio)
 	if d.car in Game.unlocked_endings:
 		v.add_child(UI.label("ENDING UNLOCKED", 18, Color(0.4, 1, 0.5), true))
+	var ms := Game.mastery(key)
+	var nd: int = ms.done.size()
+	var nxt := "ALL FEATS DONE"
+	for f in Game.FEATS:
+		if not (f.id in ms.done):
+			nxt = "NEXT: %s (%d/%d)" % [f.text, int(ms.n.get(f.id, 0)), int(f.goal)]
+			break
+	v.add_child(UI.label("MASTERY " + "★".repeat(nd) + "☆".repeat(Game.FEATS.size() - nd) + "   " + nxt, 19, Color(0.85, 0.5, 1.0), true, 4))
 	if not Game.owns(key):
 		v.add_child(UI.label("LOCKED: unlock for %d coins (you have %d). Earn coins by playing." % [Game.DRIVER_PRICE[key], Game.profile.coins], 20, Color(1, 0.75, 0.3), true))
 	# roster strip
@@ -1314,6 +1322,10 @@ func _results_rewards(v: VBoxContainer, r: Dictionary, win: bool) -> void:
 		var l := UI.label("CHALLENGE DONE: %s   +%d COINS" % [c.text, c.reward], 24, Color(0.5, 1, 0.55), true, 4)
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		v.add_child(l)
+	for f in r.get("feats", []):
+		var fl := UI.label("MASTERY FEAT: %s (%s)   +%d COINS" % [f.name, f.text, Game.FEAT_REWARD], 24, Color(0.85, 0.5, 1.0), true, 4)
+		fl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		v.add_child(fl)
 	var tip := _next_goal_tip()
 	if tip != "":
 		var t := UI.label(tip, 20, Color(0.8, 0.78, 0.75))

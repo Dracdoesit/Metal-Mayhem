@@ -52,7 +52,7 @@ var _model_cache: Array = []
 var lives := 2               # extra lives: a wrecked player respawns while any remain
 var _respawn_t := -1.0
 ## Player's match stats, scored on the results screen and fed into challenges.
-var st := {"kills": 0, "best_streak": 0, "doubles": 0, "dmg": 0.0, "missiles": 0, "specials": 0, "pickups": 0, "score": 0, "lives_lost": 0}
+var st := {"kills": 0, "best_streak": 0, "doubles": 0, "dmg": 0.0, "missiles": 0, "specials": 0, "pickups": 0, "score": 0, "lives_lost": 0, "revenges": 0}
 var mult := 1.0
 var nemesis: Car             # the car that last wrecked the player
 var _sig_last := 1
@@ -1559,11 +1559,17 @@ func on_car_died(c: Car, killer) -> void:
 		if player.has_perk("grudge"):
 			player.boost = 100.0
 	if c == player and killer is Car and killer != c and not killer.is_boss:
-		nemesis = killer
+		_set_nemesis(killer)
+	if c == nemesis and killer != player and c != player:
+		_set_nemesis(null)
+		bounty = 0
 	if killer == player and c == nemesis:
-		nemesis = null
-		hud.toast("REVENGE!  +200")
-		add_score(200, "REVENGE")
+		var pay := bounty
+		_set_nemesis(null)
+		bounty = 0
+		st.revenges += 1
+		hud.big("REVENGE!  BOUNTY +%d" % pay, 2.0)
+		add_score(pay, "BOUNTY")
 	if killer == player and not c.is_player:
 		if streak_t > 0.0:
 			streak += 1
@@ -1631,6 +1637,51 @@ func enemies_remaining() -> int:
 	for w in reinforce:
 		n += w
 	return n
+
+# ------------------------------------------------------------ nemesis and bounty
+## The car that wrecks the player becomes the nemesis: a marker hangs over it, visible
+## through walls, and a bounty that grows each time it wrecks the player again.
+var bounty := 0
+var _nemesis_mark: Node3D
+
+func _set_nemesis(c) -> void:
+	if _nemesis_mark and is_instance_valid(_nemesis_mark):
+		_nemesis_mark.queue_free()
+	_nemesis_mark = null
+	if nemesis and is_instance_valid(nemesis) and nemesis.has_meta("far_marker"):
+		(nemesis.get_meta("far_marker") as Label3D).modulate = Color(1.0, 0.25, 0.15) if not nemesis.is_boss else Color(1.0, 0.1, 0.6)
+	if c == null:
+		nemesis = null
+		return
+	bounty = (bounty + 250) if c == nemesis else 300
+	nemesis = c
+	var n := Node3D.new()
+	n.position = Vector3(0, 7.2 if not c.is_boss else 9.5, 0)
+	c.add_child(n)
+	var l := Label3D.new()
+	l.text = "NEMESIS\nBOUNTY %d" % bounty
+	l.font_size = 44
+	l.outline_size = 12
+	l.modulate = Color(0.85, 0.3, 1.0)
+	l.outline_modulate = Color(0.05, 0, 0.08, 0.9)
+	l.fixed_size = true
+	l.pixel_size = 0.0011
+	l.no_depth_test = true
+	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	n.add_child(l)
+	var ring := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 2.6
+	tm.outer_radius = 2.9
+	ring.mesh = tm
+	ring.material_override = MK.glow(Color(0.8, 0.25, 1.0), 3.0)
+	ring.position = Vector3(0, -6.8 if not c.is_boss else -9.1, 0)
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	n.add_child(ring)
+	_nemesis_mark = n
+	if c.has_meta("far_marker"):
+		(c.get_meta("far_marker") as Label3D).modulate = Color(0.85, 0.3, 1.0)
+	hud.toast("NEW NEMESIS: %s  ·  BOUNTY %d" % [c.display_name(), bounty])
 
 # ------------------------------------------------------------ Endless Mayhem
 ## Waves without end: wave N brings 2+N cars (at most 6 on the field at once), each wave
