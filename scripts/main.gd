@@ -1118,6 +1118,12 @@ func _settings() -> void:
 			s.touch_size = o[(o.find(s.get("touch_size", "medium")) + 1) % o.size()]
 			Game.save()
 			_settings())
+		var tly := UI.button("TOUCH LAYOUT: " + ("SIMPLE (stick, FIRE, SPECIAL; gun fires itself)" if s.get("touch_layout", "simple") == "simple" else "ADVANCED (every control on screen)"), 22)
+		tly.pressed.connect(func():
+			s.touch_layout = "advanced" if s.get("touch_layout", "simple") == "simple" else "simple"
+			Game.save()
+			_settings())
+		v.add_child(tly)
 		var trow := HBoxContainer.new()
 		trow.add_theme_constant_override("separation", 10)
 		tsz.size_flags_horizontal = Control.SIZE_EXPAND_FILL

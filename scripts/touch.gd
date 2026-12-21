@@ -8,6 +8,10 @@ extends Control
 ##                choice and let go, or tap ENERGY and then tap a choice.
 ##   weapons:     tap an icon on the HUD weapon bar to pick it.
 ## Buttons are drawn as icons. Size and opacity come from Settings.
+##
+## SIMPLE layout (the default): the stick also does turbo (push it to the edge and hold), the
+## machine gun fires by itself at whatever is in the sights, and the right thumb has only FIRE
+## (launches the chosen item) and SPECIAL. The full layout above is "advanced" in Settings.
 
 const STICK_R := 90.0
 const SIZES := {"small": 0.8, "medium": 1.0, "large": 1.22}
@@ -26,6 +30,9 @@ const WHEEL := [
 const WHEEL_DIRS := [-60.0, -110.0, -160.0, 160.0]
 
 var M: Node = null          # the match, for the HUD weapon bar and the player's meters
+var simple := true
+var _edge_t := 0.0          # how long the stick has been held at its forward edge
+var _turbo_on := false
 
 var _stick_id := -1
 var _stick_origin := Vector2.ZERO
@@ -65,8 +72,19 @@ func _layout() -> void:
 	var s := size
 	var mul: float = SIZES.get(Game.settings.get("touch_size", "medium"), 1.0)
 	_alpha = float(Game.settings.get("touch_alpha", 0.55))
+	simple = Game.settings.get("touch_layout", "simple") == "simple"
 	_u = clampf(minf(s.x, s.y) / 11.0, 50.0, 80.0) * mul
 	var u := _u
+	if simple:
+		_buttons = [
+			{"action": "fire_gun", "icon": "fire", "centre": Vector2(s.x - u * 1.6, s.y - u * 1.6), "r": u * 1.1, "col": Color(1.0, 0.4, 0.2)},
+			{"action": "use_special", "icon": "special", "centre": Vector2(s.x - u * 1.25, s.y - u * 4.0), "r": u * 0.7, "col": Color(1.0, 0.82, 0.2)},
+			{"action": "pause", "icon": "pause", "centre": Vector2(s.x * 0.73, u * 0.5), "r": u * 0.34, "col": Color(0.9, 0.9, 0.9)},
+		]
+		for b in _buttons:
+			b["id"] = -1
+		queue_redraw()
+		return
 	_buttons = [
 		{"action": "fire_gun", "icon": "fire", "centre": Vector2(s.x - u * 1.45, s.y - u * 1.45), "r": u * 0.95, "col": Color(1.0, 0.4, 0.2)},
 		{"action": "use_special", "icon": "special", "centre": Vector2(s.x - u * 3.35, s.y - u * 0.95), "r": u * 0.6, "col": Color(1.0, 0.82, 0.2)},
@@ -91,6 +109,18 @@ func _wheel_pos(i: int) -> Vector2:
 	return e.centre + Vector2(cos(a), sin(a)) * _u * 1.35
 
 func _process(dt: float) -> void:
+	# simple layout: the stick held at its forward edge for a moment lights the turbo
+	if simple:
+		var v := (_stick_pos - _stick_origin) / STICK_R if _stick_id != -1 else Vector2.ZERO
+		var at_edge := v.y < -0.85 and absf(v.x) < 0.6
+		_edge_t = _edge_t + dt if at_edge else 0.0
+		var want := _edge_t > 0.35
+		if want != _turbo_on:
+			_turbo_on = want
+			if want:
+				Input.action_press("turbo")
+			else:
+				Input.action_release("turbo")
 	if _wheel_open and _wheel_id == -1:
 		_wheel_t -= dt
 		if _wheel_t <= 0.0:
@@ -278,12 +308,18 @@ func _draw() -> void:
 	if _stick_id != -1:
 		draw_circle(_stick_origin, STICK_R, Color(1, 1, 1, 0.1 * _alpha))
 		draw_arc(_stick_origin, STICK_R, 0, TAU, 48, Color(1, 1, 1, 0.5 * _alpha), 2.0, true)
+		if simple:
+			# turbo marker at the top of the ring: blue while boosting
+			var tc := Color(0.35, 0.65, 1.0, 0.95) if _turbo_on else Color(1, 1, 1, 0.35 * _alpha)
+			_icon("turbo", _stick_origin + Vector2(0, -STICK_R - 18.0), 14.0, tc)
 		draw_circle(_stick_pos, STICK_R * 0.42, Color(1, 1, 1, 0.4 * _alpha))
 	else:
 		# a faint ring shows where the stick lives until the first touch
 		var hint := Vector2(size.x * 0.13, size.y * 0.62)
 		draw_arc(hint, STICK_R * 0.8, 0, TAU, 48, Color(1, 1, 1, 0.18 * _alpha), 2.0, true)
 		draw_circle(hint, STICK_R * 0.3, Color(1, 1, 1, 0.1 * _alpha))
+		if simple:
+			_icon("turbo", hint + Vector2(0, -STICK_R * 0.8 - 16.0), 12.0, Color(1, 1, 1, 0.25 * _alpha))
 
 ## Simple line icons, sized by r (about half the button radius).
 func _icon(kind: String, c: Vector2, r: float, col: Color) -> void:

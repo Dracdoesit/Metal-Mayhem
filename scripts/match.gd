@@ -424,6 +424,21 @@ func _player_input() -> void:
 	var held := Input.is_action_pressed("fire_gun")
 	i.fire = playing and held and player.sel == "mg"
 	i.special = playing and Input.is_action_just_pressed("fire_gun") and player.sel != "mg"
+	if touch and touch.simple:
+		# simple phone controls: the machine gun fires on its own at anything in the sights,
+		# and FIRE launches the chosen item (or the first one with ammo)
+		i.fire = playing and forward_target(player, 0.35, 90.0) != null
+		i.special = false
+		if playing and Input.is_action_just_pressed("fire_gun"):
+			if player.sel in ["mg", "special"]:
+				for w in Data.WEAPON_ORDER:
+					if w not in ["mg", "special"] and player.has_ammo(w):
+						player.sel = w
+						break
+			if player.sel in ["mg", "special"]:
+				hud.toast("NO MISSILES: GRAB A PICKUP")
+			else:
+				i.special = true
 	# dedicated special key: fires the driver's power whatever is selected
 	if playing and Input.is_action_just_pressed("use_special") and player.sig.n >= 1 and player.sp_cd <= 0.0 and player.frozen <= 0.0:
 		var keep := player.sel
