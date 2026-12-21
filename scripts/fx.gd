@@ -438,6 +438,33 @@ func sparks(pos: Vector3, n := 20, color := Color(1, 0.7, 0.3)) -> void:
 	q.size = Vector2(0.12, 0.7)
 	_oneshot(sp, pos, 0.7)
 
+var _marks: Array[Decal] = []
+var _mark_i := 0
+
+## A small dark chip where a bullet struck a wall or the road (a ring of 48 reused decals).
+func bullet_mark(pos: Vector3, normal: Vector3) -> void:
+	if _marks.is_empty():
+		var tex := tex_soft()
+		for i in 48:
+			var d := Decal.new()
+			d.texture_albedo = tex
+			d.modulate = Color(0.05, 0.04, 0.035, 0.85)
+			d.size = Vector3(0.45, 0.6, 0.45)
+			d.upper_fade = 0.2
+			d.lower_fade = 0.2
+			d.visible = false
+			add_child(d)
+			_marks.append(d)
+	var d := _marks[_mark_i]
+	_mark_i = (_mark_i + 1) % _marks.size()
+	d.global_position = pos
+	var n := normal.normalized() if normal.length() > 0.1 else Vector3.UP
+	# a decal projects along its local -Y, so point local +Y out of the surface
+	var ref := Vector3.FORWARD if absf(n.dot(Vector3.FORWARD)) < 0.9 else Vector3.RIGHT
+	var x := ref.cross(n).normalized()
+	d.global_basis = Basis(x, n, x.cross(n).normalized())
+	d.visible = true
+
 func puff(pos: Vector3, size := 1.0) -> void:
 	var sm := particles("dust", 6, 1.2, "mix", tex_puff(), 1.2 * size, true)
 	_oneshot(sm, pos, 1.2)
