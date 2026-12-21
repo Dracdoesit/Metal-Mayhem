@@ -47,7 +47,7 @@ func build(arena: Arena, s: float, seed_key: String, c: Dictionary) -> void:
 	cfg = c
 	rng.seed = hash(seed_key + "city")
 	_lines()
-	hw_i = xs.size() / 2
+	hw_i = xs.size() / 2 if cfg.get("layout", "grid") == "grid" else -1
 	var grid := []
 	for i in xs.size() - 1:
 		for j in zs.size() - 1:
@@ -57,6 +57,7 @@ func build(arena: Arena, s: float, seed_key: String, c: Dictionary) -> void:
 			var z1 := zs[j + 1] - ROAD / 2.0
 			grid.append({"i": i, "j": j, "c": Vector3((x0 + x1) / 2.0, 0, (z0 + z1) / 2.0), "hx": (x1 - x0) / 2.0, "hz": (z1 - z0) / 2.0, "type": ""})
 	_assign(grid)
+	_layout_assign(grid)
 	for b in grid:
 		_block_ground(b)
 		match b.type:
@@ -69,10 +70,13 @@ func build(arena: Arena, s: float, seed_key: String, c: Dictionary) -> void:
 			"vault": _vault(b)
 	_skybridges(grid)
 	_boundary()
-	_highway()
+	if _layout() == "grid":
+		_highway()
 	_tunnel(grid)
 	_streets()
+	_layout_features(grid)
 	_nav_and_spawns()
+	_drop_hazard_points()
 
 # ---------------------------------------------------------------- layout
 
@@ -265,7 +269,7 @@ func _windows(c: Vector3, w: float, d: float, h: float) -> void:
 # ---------------------------------------------------------------- blocks
 
 func _block_ground(b: Dictionary) -> void:
-	var mat := _mat("grass") if b.type == "park" else _mat("sidewalk")
+	var mat := _mat("grass") if b.type in ["park", "open"] else _mat("sidewalk")
 	_deco(MK.box(Vector3(b.hx * 2.0, 0.08, b.hz * 2.0)), mat, b.c + Vector3(0, 0.0, 0))
 	# kerb edge line so blocks read from the street
 	_deco(MK.box(Vector3(b.hx * 2.0 + 0.4, 0.1, 0.4)), _mat("paint"), b.c + Vector3(0, 0.01, b.hz))
@@ -757,3 +761,432 @@ func _nav_and_spawns() -> void:
 		tmp_h.append(spawn_heads[k])
 	spawns = tmp_s
 	spawn_heads = tmp_h
+
+
+# ---------------------------------------------------------------- per-map layouts
+## Each map has its own shape on top of the street grid (city.layout):
+##   grid       dense towers, highway and tunnel (Downtown)
+##   harbor     a harbour basin of deep water, streets as causeways, piers (Docks)
+##   snowfield  open snow, a frozen lake, humps and a ski jump (Frostpeak)
+##   desert     a small town in open sand with mesas and dunes (Dustwater)
+##   elevated   an elevated ring road over dense streets, electrified alleys (Neon)
+##   factory    a giant open-sided steel hall with molten channels and catwalks (Ironworks)
+##   river      a lava river with two bridges (Smelter Square)
+##   pyramid    a stepped pyramid at the centre to fight over (The Crown)
+
+func _layout() -> String:
+	return cfg.get("layout", "grid")
+
+func _centre_idx(arr: Array[float]) -> int:
+	var best := 0
+	for k in arr.size():
+		if absf(arr[k]) < absf(arr[best]):
+			best = k
+	return best
+
+## The arena's outline: false where a block lies outside the playable shape.
+func _inside(c: Vector3) -> bool:
+	var x := c.x / S
+	var z := c.z / S
+	match _layout():
+		"grid":       # L-shaped city: the north-east quarter is a solid mass of buildings
+			return not (x > 0.12 and z < -0.12)
+		"harbor":     # a long strip of quays winding along the shore
+			return absf(z - 0.42 * sin(x * 2.6)) < 0.36
+		"snowfield":  # a round bowl in the mountains
+			return x * x + z * z < 0.8
+		"desert":     # a branching canyon
+			var pts := [Vector2(-1.1, -0.55), Vector2(-0.35, -0.2), Vector2(0.0, 0.0), Vector2(0.45, 0.15), Vector2(1.1, -0.15)]
+			var branch := [Vector2(0.0, 0.0), Vector2(0.05, 0.5), Vector2(-0.3, 1.1)]
+			var q := Vector2(x, z)
+			return _dist_poly(q, pts) < 0.3 or _dist_poly(q, branch) < 0.24
+		"elevated":   # octagon: corners cut off
+			return absf(x) + absf(z) < 1.45
+		"factory":    # a cross of four wings around the central hall
+			return absf(x) < 0.42 or absf(z) < 0.42
+		"river":
+			return x * x + z * z < 0.92
+		"pyramid":    # diamond around the pyramid
+			return absf(x) + absf(z) < 1.2
+	return true
+
+func _dist_poly(q: Vector2, pts: Array) -> float:
+	var best := 1e9
+	for k in pts.size() - 1:
+		var a: Vector2 = pts[k]
+		var b: Vector2 = pts[k + 1]
+		var t := clampf((q - a).dot(b - a) / (b - a).length_squared(), 0.0, 1.0)
+		best = minf(best, q.distance_to(a + (b - a) * t))
+	return best
+
+var _void_rects: Array = []   # Rect2 in x/z of the solid (or sea) cells outside the outline
+
+func in_void(p: Vector3) -> bool:
+	for r in _void_rects:
+		if r.has_point(Vector2(p.x, p.z)):
+			return true
+	return false
+
+func _layout_assign(grid: Array) -> void:
+	var pitch: Array = cfg.get("pitch", [62.0, 78.0])
+	var avg: float = (pitch[0] + pitch[1]) / 2.0
+	var had_vault := false
+	for b in grid:
+		if not _inside(b.c):
+			had_vault = had_vault or b.type == "vault"
+			b.type = "void"
+	# the secret vault moves to the playable block farthest from the centre
+	if had_vault:
+		var far = null
+		for b in grid:
+			if b.type in ["tower", "hall", "lot", "park", "rooftop"] and (far == null or b.c.length() > far.c.length()):
+				far = b
+		if far:
+			far.type = "vault"
+	match _layout():
+		"harbor":
+			pass
+		"snowfield":
+			for b in grid:
+				if b.type == "vault" or b.type == "void":
+					continue
+				if b.c.length() < avg * 1.05:
+					b.type = "open"
+				elif b.type in ["tower", "rooftop"] and rng.randf() < 0.7:
+					b.type = "open"
+				elif b.type == "tower":
+					b.type = "hall"
+		"desert":
+			for b in grid:
+				if b.type in ["vault", "plaza", "void"]:
+					continue
+				if b.c.length() > avg * 1.3:
+					b.type = "mesa" if rng.randf() < 0.45 else "open"
+		"factory":
+			var ci := _centre_idx(xs)
+			var cj := _centre_idx(zs)
+			for b in grid:
+				if (b.i == ci - 1 or b.i == ci) and (b.j == cj - 1 or b.j == cj):
+					b.type = "factory"
+		"pyramid":
+			for b in grid:
+				if b.type == "plaza":
+					b.type = "pyramid"
+	for b in grid:
+		if b.has("pair") and (b.type != "rooftop" or b.pair.type != "rooftop"):
+			b.erase("pair")
+
+func _layout_features(grid: Array) -> void:
+	_carve(grid)
+	match _layout():
+		"harbor": _harbor(grid)
+		"snowfield": _snowfield(grid)
+		"desert": _desert(grid)
+		"elevated": _ring_road()
+		"factory": _factory(grid)
+		"river": _river()
+		"pyramid":
+			for b in grid:
+				if b.type == "pyramid":
+					_pyramid(b)
+
+## A raised deck from y0 to y0+h with ramps (length m) on the given sides (0 +z, 1 -z, 2 +x, 3 -x).
+func _tier(c: Vector3, hw: float, hd: float, y0: float, h: float, m: float, mat: Material, sides := [0, 1, 2, 3], ramp_w := 14.0) -> void:
+	_box(Vector3(hw * 2.0, h, hd * 2.0), Vector3(c.x, y0, c.z), mat)
+	for sd in sides:
+		var a: float = [PI, 0.0, -PI / 2.0, PI / 2.0][sd]
+		var off: Vector3 = [Vector3(0, 0, hd + m / 2.0), Vector3(0, 0, -hd - m / 2.0), Vector3(hw + m / 2.0, 0, 0), Vector3(-hw - m / 2.0, 0, 0)][sd]
+		var w := minf(ramp_w, (hw if sd < 2 else hd) * 2.0 * 0.8)
+		var wedge := MK.hull8([Vector3(-w / 2, 0, -m / 2), Vector3(w / 2, 0, -m / 2), Vector3(w / 2, 0, m / 2), Vector3(-w / 2, 0, m / 2),
+			Vector3(-w / 2, 0.02, -m / 2), Vector3(w / 2, 0.02, -m / 2), Vector3(w / 2, h, m / 2), Vector3(-w / 2, h, m / 2)])
+		A._static_mesh(wedge, mat, Vector3(c.x, y0, c.z) + off, Vector3(0, a, 0))
+
+## A low hump: two wedges back to back.
+func _hump(p: Vector3, a: float, w := 10.0, l := 9.0, h := 1.8) -> void:
+	var d := Vector3(0, 0, l / 2.0).rotated(Vector3.UP, a)
+	_ramp(p - d, w, l, h, a)
+	_ramp(p + d, w, l, h, a + PI)
+
+func _rock_mat() -> Material:
+	if not _mats.has("rock"):
+		_mats["rock"] = MK.photo("cliff_side", cfg.get("cliff_color", Color(0.6, 0.42, 0.28)).lightened(0.3), 0.06, {"normal_strength": 1.5})
+	return _mats["rock"]
+
+func _harbor(grid: Array) -> void:
+	# piers reach out into the sea from the quays, with a pickup at the end
+	var made := 0
+	for b in grid:
+		if b.type != "void" or made >= 6:
+			continue
+		var land := _land_dir(grid, b)
+		if land == Vector3.ZERO or rng.randf() < 0.35:
+			continue
+		made += 1
+		var pl: float = (b.hz if absf(land.z) > 0.0 else b.hx) * 1.4
+		var a := atan2(-land.x, -land.z)
+		var start: Vector3 = b.c + land * ((b.hz if absf(land.z) > 0.0 else b.hx) + ROAD / 2.0)
+		var mid := start - land * pl / 2.0
+		_box(Vector3(9.0, 1.2, pl), mid, _mat("deck"), a)
+		_pad(start - land * (pl - 3.0) + Vector3(0, 1.25, 0), ["power", "homing", "napalm", "health"])
+
+## The side (unit vector) of block b that faces a playable neighbour, or zero.
+func _land_dir(grid: Array, b: Dictionary) -> Vector3:
+	for o in grid:
+		if o.type == "void":
+			continue
+		if o.i == b.i and absi(o.j - b.j) == 1:
+			return Vector3(0, 0, signf(o.c.z - b.c.z))
+		if o.j == b.j and absi(o.i - b.i) == 1:
+			return Vector3(signf(o.c.x - b.c.x), 0, 0)
+	return Vector3.ZERO
+
+## Fill every block outside the outline (and the streets between such blocks) with rock,
+## sea or a mass of buildings, so each arena has its own shape instead of the square grid.
+func _carve(grid: Array) -> void:
+	var by := {}
+	for b in grid:
+		by[Vector2i(b.i, b.j)] = b
+	var is_void := func(i: int, j: int) -> bool:
+		if i < 0 or j < 0 or i >= xs.size() - 1 or j >= zs.size() - 1:
+			return true
+		return by[Vector2i(i, j)].type == "void"
+	var lay := _layout()
+	for b in grid:
+		if b.type != "void":
+			continue
+		var x0: float = b.c.x - b.hx
+		var x1: float = b.c.x + b.hx
+		var z0: float = b.c.z - b.hz
+		var z1: float = b.c.z + b.hz
+		if is_void.call(b.i - 1, b.j):
+			x0 = xs[b.i] if b.i > 0 else -S
+		if is_void.call(b.i + 1, b.j):
+			x1 = xs[b.i + 1] if b.i + 1 < xs.size() - 1 else S
+		if is_void.call(b.i, b.j - 1):
+			z0 = zs[b.j] if b.j > 0 else -S
+		if is_void.call(b.i, b.j + 1):
+			z1 = zs[b.j + 1] if b.j + 1 < zs.size() - 1 else S
+		# outer street lines are the boundary: reach the wall
+		if b.i == 0:
+			x0 = -S
+		if b.i == xs.size() - 2:
+			x1 = S
+		if b.j == 0:
+			z0 = -S
+		if b.j == zs.size() - 2:
+			z1 = S
+		var c := Vector3((x0 + x1) / 2.0, 0, (z0 + z1) / 2.0)
+		var hx := (x1 - x0) / 2.0
+		var hz := (z1 - z0) / 2.0
+		_void_rects.append(Rect2(x0, z0, x1 - x0, z1 - z0))
+		match lay:
+			"harbor":
+				A.zones.append({"t": "water", "x": c.x, "z": c.z, "hw": hx, "hd": hz})
+				_deco(MK.box(Vector3(hx * 2.0, 0.1, hz * 2.0)), _mat("water"), c + Vector3(0, 0.55, 0))
+				_record(c, hx, hz, 2.0, "sea")
+			"snowfield", "desert":
+				var h := rng.randf_range(16.0, 26.0)
+				_box(Vector3(hx * 2.0, h, hz * 2.0), c, _rock_mat())
+				_record(c, hx, hz, h, "rock")
+			_:
+				var h := rng.randf_range(22.0, 40.0)
+				_box(Vector3(hx * 2.0, h, hz * 2.0), c, _mat("facade", _palette().darkened(0.3)))
+				_windows(c, hx * 2.0, hz * 2.0, h)
+				_record(c, hx, hz, h, "mass")
+	# quay kerbs where the sea meets land
+	if lay == "harbor":
+		for r in _void_rects:
+			for e in [[Vector3(r.position.x + r.size.x / 2.0, 0.15, r.position.y), Vector3(r.size.x, 0.35, 0.3)], [Vector3(r.position.x + r.size.x / 2.0, 0.15, r.end.y), Vector3(r.size.x, 0.35, 0.3)],
+					[Vector3(r.position.x, 0.15, r.position.y + r.size.y / 2.0), Vector3(0.3, 0.35, r.size.y)], [Vector3(r.end.x, 0.15, r.position.y + r.size.y / 2.0), Vector3(0.3, 0.35, r.size.y)]]:
+				_deco(MK.box(e[1]), _mat("hazard"), e[0])
+	# anything the streets pass already placed inside the solid cells goes away
+	for pd in A.pads.duplicate():
+		if in_void(pd.pos):
+			if is_instance_valid(pd.node):
+				pd.node.queue_free()
+			A.pads.erase(pd)
+	for pr in A.props.duplicate():
+		if is_instance_valid(pr) and in_void(pr.global_position if pr.is_inside_tree() else pr.position):
+			pr.queue_free()
+			A.props.erase(pr)
+
+func _snowfield(grid: Array) -> void:
+	var pitch: Array = cfg.get("pitch", [62.0, 78.0])
+	var avg: float = (pitch[0] + pitch[1]) / 2.0
+	var lake_r := avg * 0.95
+	A._zone({"t": "ice", "x": 0.0, "z": 0.0, "r": lake_r})
+	_pad(Vector3(0, 0.05, 0), ["power"])
+	var jumped := false
+	for b in grid:
+		if b.type != "open":
+			continue
+		var d: float = b.c.length()
+		if d < lake_r + 6.0:
+			continue
+		if not jumped and d < avg * 1.9:
+			# ski jump: a long ramp aimed at the lake, high enough to clear a good part of it
+			jumped = true
+			var a := atan2(-b.c.x, -b.c.z)
+			_ramp(b.c, 12.0, 34.0, 7.0, a)
+			_deco(MK.box(Vector3(14.0, 0.4, 1.0)), _mat("hazard"), b.c + Vector3(0, 7.2, 17.0).rotated(Vector3.UP, a))
+			continue
+		for k in 2:
+			var p: Vector3 = b.c + Vector3(rng.randf_range(-b.hx, b.hx) * 0.5, 0, rng.randf_range(-b.hz, b.hz) * 0.5)
+			_hump(p, rng.randf() * TAU, 12.0, 9.0, rng.randf_range(1.4, 2.4))
+
+func _desert(grid: Array) -> void:
+	for b in grid:
+		match b.type:
+			"mesa":
+				var hx: float = b.hx * 0.55
+				var hz: float = b.hz * 0.55
+				var h := rng.randf_range(6.0, 10.0)
+				var side := rng.randi_range(0, 3)
+				_tier(b.c, hx, hz, 0.0, h, h * 3.4, _rock_mat(), [side, (side + 2) % 4], 10.0)
+				_pad(b.c + Vector3(0, h + 0.05, 0), ["power", "homing", "ricochet", "health"])
+			"open":
+				for k in 2:
+					var p: Vector3 = b.c + Vector3(rng.randf_range(-b.hx, b.hx) * 0.5, 0, rng.randf_range(-b.hz, b.hz) * 0.5)
+					_hump(p, rng.randf() * TAU, 14.0, 10.0, rng.randf_range(1.2, 2.2))
+
+func _ring_road() -> void:
+	var n := xs.size()
+	var m := zs.size()
+	if n < 4 or m < 4:
+		return
+	var h := 7.0
+	var w := 14.0
+	var deck := _mat("deck")
+	var x0 := xs[1]
+	var x1 := xs[n - 2]
+	var z0 := zs[1]
+	var z1 := zs[m - 2]
+	var segs := [[Vector3(x0, h, (z0 + z1) / 2.0), Vector3(w, 1.0, z1 - z0 + w)], [Vector3(x1, h, (z0 + z1) / 2.0), Vector3(w, 1.0, z1 - z0 + w)],
+		[Vector3((x0 + x1) / 2.0, h, z0), Vector3(x1 - x0 + w, 1.0, w)], [Vector3((x0 + x1) / 2.0, h, z1), Vector3(x1 - x0 + w, 1.0, w)]]
+	var glow := MK.glow(Color(1.0, 0.2, 0.8), 4.0)
+	for sg in segs:
+		var c: Vector3 = sg[0]
+		var sz: Vector3 = sg[1]
+		_box(sz, c, deck)
+		# neon edge strips along both sides
+		var along_z: bool = sz.z > sz.x
+		for s in [-1, 1]:
+			var o := Vector3(s * (w / 2.0 - 0.2), 1.05, 0) if along_z else Vector3(0, 1.05, s * (w / 2.0 - 0.2))
+			_deco(MK.box(Vector3(0.25, 0.15, sz.z) if along_z else Vector3(sz.x, 0.15, 0.25)), glow, c + o)
+		# columns on the sidewalks, a beam under the deck
+		var length: float = sz.z if along_z else sz.x
+		for k in int(length / 24.0) + 1:
+			var t := -length / 2.0 + w / 2.0 + k * 24.0
+			var cc := c + (Vector3(0, 0, t) if along_z else Vector3(t, 0, 0))
+			for s in [-1, 1]:
+				var po := cc + (Vector3(s * (ROAD / 2.0 + 1.2), 0, 0) if along_z else Vector3(0, 0, s * (ROAD / 2.0 + 1.2)))
+				_box(Vector3(1.2, h, 1.2), Vector3(po.x, 0, po.z), _mat("metal"))
+			_deco(MK.box(Vector3(ROAD + 4.0, 0.6, 1.0) if along_z else Vector3(1.0, 0.6, ROAD + 4.0)), _mat("metal"), Vector3(cc.x, h - 0.3, cc.z))
+	# on-ramps: from a cross street up to the ring, on all four sides
+	var ri := n / 2
+	var rj := m / 2
+	_ramp(Vector3(x0 + w / 2.0 + 17.5, 0, zs[rj]), 12.0, 35.0, h + 1.0, -PI / 2.0)
+	_ramp(Vector3(x1 - w / 2.0 - 17.5, 0, zs[rj]), 12.0, 35.0, h + 1.0, PI / 2.0)
+	_ramp(Vector3(xs[ri], 0, z0 + w / 2.0 + 17.5), 12.0, 35.0, h + 1.0, PI)
+	_ramp(Vector3(xs[ri], 0, z1 - w / 2.0 - 17.5), 12.0, 35.0, h + 1.0, 0.0)
+	for k in 4:
+		var c2: Vector3 = [Vector3(x0, h + 1.0, z0), Vector3(x1, h + 1.0, z0), Vector3(x0, h + 1.0, z1), Vector3(x1, h + 1.0, z1)][k]
+		_pad(c2 + Vector3(0, 0.05, 0), ["power", "homing", "ricochet"])
+	# electrified alleys: live cables on a few cross streets
+	var made := 0
+	for tries in 30:
+		if made >= 4:
+			break
+		var i := rng.randi_range(1, n - 3)
+		var j := rng.randi_range(2, m - 3)
+		if j == rj:
+			continue
+		A._zone({"t": "shock", "x": (xs[i] + xs[i + 1]) / 2.0, "z": zs[j], "hw": 9.0, "hd": 4.0})
+		made += 1
+
+func _factory(grid: Array) -> void:
+	var ci := _centre_idx(xs)
+	var cj := _centre_idx(zs)
+	if ci < 1 or cj < 1 or ci >= xs.size() - 1 or cj >= zs.size() - 1:
+		return
+	var x0 := xs[ci - 1]
+	var x1 := xs[ci + 1]
+	var z0 := zs[cj - 1]
+	var z1 := zs[cj + 1]
+	var roof_h := 20.0
+	var steel := _mat("metal")
+	# roof slabs with gaps for light, on columns at the block corners
+	var cx := (x0 + x1) / 2.0
+	var cz := (z0 + z1) / 2.0
+	for k in 3:
+		var zz := z0 + (z1 - z0) * (k + 0.5) / 3.0
+		_box(Vector3(x1 - x0, 1.0, (z1 - z0) / 3.0 - 6.0), Vector3(cx, roof_h, zz), _mat("facade", _palette().darkened(0.3)))
+		_light(Vector3(cx, roof_h - 2.0, zz), Color(1.0, 0.8, 0.55), 4.0, 40.0)
+	for b in grid:
+		if b.type != "factory":
+			continue
+		for sx in [-1, 1]:
+			for sz in [-1, 1]:
+				_box(Vector3(1.6, roof_h, 1.6), b.c + Vector3(sx * (b.hx - 3.0), 0, sz * (b.hz - 3.0)), steel)
+		# a molten channel across the outer side of the block
+		var out := signf(b.c.z - cz)
+		A._zone({"t": "lava", "x": b.c.x, "z": b.c.z + out * b.hz * 0.55, "hw": b.hx * 0.75, "hd": 2.6})
+		# a catwalk deck with ramps on the inner side
+		_tier(b.c - Vector3(0, 0, out * b.hz * 0.2), b.hx * 0.32, b.hz * 0.22, 0.0, 3.5, 11.0, _mat("deck"), [2, 3], 10.0)
+		_pad(b.c - Vector3(0, 0, out * b.hz * 0.2) + Vector3(0, 3.55, 0), ["power", "fire", "napalm"])
+	# a wrecking ball swings across the central crossroads
+	A._wrecking_ball({"x": xs[ci], "z": zs[cj], "ax": "x", "amp": 11.0, "w": 0.9, "ph": 0.0})
+
+func _river() -> void:
+	var m := zs.size()
+	var k := m / 2
+	var z := (zs[k] + zs[k - 1]) / 2.0 if m % 2 == 0 else zs[k]
+	z = zs[k]
+	var hd := 7.0
+	var bridges := [xs[1], xs[xs.size() - 2]]
+	# lava everywhere along the street except under the two bridges
+	var edges: Array = [-S]
+	for bx in bridges:
+		edges.append(bx - 9.0)
+		edges.append(bx + 9.0)
+	edges.append(S)
+	for e in range(0, edges.size(), 2):
+		var a: float = edges[e]
+		var b2: float = edges[e + 1]
+		if b2 - a > 2.0:
+			A._zone({"t": "lava", "x": (a + b2) / 2.0, "z": z, "hw": (b2 - a) / 2.0, "hd": hd})
+	for bx in bridges:
+		_box(Vector3(14.0, 1.6, hd * 2.0 + 2.0), Vector3(bx, 0, z), _mat("deck"))
+		for s in [-1, 1]:
+			_ramp(Vector3(bx, 0, z + s * (hd + 1.0 + 5.0)), 14.0, 10.0, 1.6, PI if s > 0 else 0.0)
+			_deco(MK.box(Vector3(0.4, 1.0, hd * 2.0 + 2.0)), _mat("hazard"), Vector3(bx + s * 7.2, 2.1, z))
+
+func _pyramid(b: Dictionary) -> void:
+	var c: Vector3 = b.c
+	var base := minf(b.hx, b.hz) * 0.85
+	var stone := _mat("sidewalk")
+	var tiers := [[base, 0.0], [base * 0.62, 4.0], [base * 0.28, 8.0]]
+	for t in tiers:
+		_tier(c, t[0], t[0], t[1], 4.0, 10.0, stone, [0, 1, 2, 3], 10.0)
+	var top := c + Vector3(0, 12.0, 0)
+	_deco(MK.torus(3.0, 3.6), MK.glow(Color(1.0, 0.8, 0.2), 5.0), top + Vector3(0, 0.3, 0))
+	_light(top + Vector3(0, 3, 0), Color(1.0, 0.8, 0.3), 5.0, 30.0)
+	_pad(top + Vector3(0, 0.05, 0), ["power"])
+
+## Nav and spawn points must not sit in deep water or lava.
+func _drop_hazard_points() -> void:
+	var keep_n: Array[Vector3] = []
+	for p in nav:
+		var z := A.in_zone(p)
+		if z != "lava" and z != "water" and z != "shock" and not in_void(p):
+			keep_n.append(p)
+	nav = keep_n
+	var ks: Array[Vector3] = []
+	var kh: Array[float] = []
+	for k in spawns.size():
+		var z := A.in_zone(spawns[k])
+		if z == "" and not in_void(spawns[k]):
+			ks.append(spawns[k])
+			kh.append(spawn_heads[k])
+	spawns = ks
+	spawn_heads = kh

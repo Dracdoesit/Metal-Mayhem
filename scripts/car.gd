@@ -39,6 +39,7 @@ var sp_cd := 0.0
 var mg_side := 1
 var zone_t := ""
 var zone_hit_cd := 0.0
+var water_t := 0.0      # seconds spent in deep water this dip
 var air_t := 0.0
 var flip_t := 0.0
 var stuck_t := 0.0
