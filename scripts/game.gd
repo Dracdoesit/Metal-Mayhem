@@ -483,3 +483,29 @@ func start_battle(key: String, level: String, foes: int) -> void:
 	driver = key
 	battle_level = level
 	battle_foes = foes
+
+## One shared loadout slot for the three offline campaign and battle modes.
+const PERK_PRICE := 600
+
+func owns_perk(id: String) -> bool:
+	return Data.PERKS.has(id) and id in profile.get("owned_perks", [])
+
+func equipped_perk() -> String:
+	var id: String = profile.get("equip_perk", "")
+	return id if owns_perk(id) else ""
+
+func set_perk(id: String) -> void:
+	if id != "" and not owns_perk(id):
+		return
+	profile["equip_perk"] = id
+	save()
+
+func buy_perk(id: String) -> bool:
+	if not Data.PERKS.has(id) or owns_perk(id) or profile.coins < PERK_PRICE:
+		return false
+	profile.coins -= PERK_PRICE
+	if not profile.has("owned_perks"):
+		profile["owned_perks"] = []
+	profile.owned_perks.append(id)
+	set_perk(id)
+	return true

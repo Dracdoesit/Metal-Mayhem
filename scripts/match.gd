@@ -213,6 +213,10 @@ func _spawn(k: String, is_player: bool, pos: Vector3, hp_mul: float, head = null
 	c.setup(k, is_player, hp_mul * (Game.armor_mul() if is_player else 1.0))
 	if is_player:
 		c.spd_up = Game.engine_mul()
+		if not Net.online and Game.mode in ["tour", "mission", "battle"]:
+			var equipped := Game.equipped_perk()
+			if equipped != "":
+				c.add_perk(equipped)
 	var h: float = atan2(-pos.x, -pos.z) if head == null else head
 	add_child(c)
 	c.global_transform = Transform3D(Basis(Vector3.UP, h), pos + Vector3(0, 1.6 if not c.is_boss else 2.5, 0))
@@ -1437,8 +1441,6 @@ func _update_pickups() -> void:
 				continue
 			if Vector2(c.global_position.x - p.pos.x, c.global_position.z - p.pos.z).length() > 3.4 or absf(c.global_position.y - p.pos.y) > 3.0:
 				continue
-			if absf(c.global_position.y - p.pos.y) > 4.0:
-				continue
 			if c.puppet:
 				continue
 			if _give(c, p.type):
@@ -1877,10 +1879,7 @@ func _endless_pick(id: String) -> void:
 				player.dmg_mul *= 1.12
 		hud.toast(E_UPGRADES[id].name)
 	else:
-		player.perks.append(id)
-		if id == "overcharged":
-			player.sig.max = 1
-			player.sig.n = mini(player.sig.n, 1)
+		player.add_perk(id)
 		hud.toast(Data.PERKS[id].name)
 	e_wave += 1
 	if e_wave % 4 == 0:
@@ -2172,6 +2171,14 @@ func _respawn_player() -> void:
 			best_h = arena.spawn_heads[i]
 	st.lives_lost += 1
 	player = _spawn(old.key, true, best, 1.25, best_h)
+	if endless:
+		# Draft rewards last for the run, even when a spare life is used.
+		for id in old.perks:
+			player.add_perk(id)
+		player.upgrades = old.upgrades.duplicate()
+		player.max_hp = old.max_hp
+		player.hp = player.max_hp
+		player.dmg_mul = old.dmg_mul
 	player.weapons = old.weapons.duplicate()
 	player.sig.n = old.sig.n
 	player.shield = 3.0

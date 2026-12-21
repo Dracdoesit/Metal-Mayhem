@@ -46,6 +46,11 @@ func think(dt: float, M) -> void:
 		_boss(dt, M)
 		return
 	var D: Dictionary = Game.diff()
+	# A crate can disappear between decisions, either taken or timed out.
+	if state == "seek" and pad != null and pad.type == "crate" and (pad.taken or pad.life <= 0.0):
+		pad = null
+		route_t = 0.0
+		think_t = 0.0
 	think_t -= dt
 	sp_cd -= dt
 	if think_t <= 0.0:
@@ -231,6 +236,20 @@ func _choose(M) -> void:
 			wander = M.arena.random_nav_point() if M.arena.district else Vector3(randf_range(-80, 80), 0, randf_range(-80, 80))
 		goal = wander
 		return
+	# Reserve at most two drivers per drop. Compare by identity, not contents.
+	for drop in M.drops:
+		if drop.type != "crate" or drop.taken or drop.life <= 0.0:
+			continue
+		if car.global_position.distance_squared_to(drop.pos) >= 130.0 * 130.0:
+			continue
+		var racers := 0
+		for other in M.ais:
+			if other != self and other.state == "seek" and is_same(other.pad, drop) and is_instance_valid(other.car) and not other.car.dead:
+				racers += 1
+		if racers < 2:
+			state = "seek"
+			pad = drop
+			return
 	# survival first
 	if car.hp < car.max_hp * 0.35:
 		var hp_pad = M.nearest_pad(car.global_position, ["health"])

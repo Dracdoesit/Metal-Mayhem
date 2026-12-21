@@ -35,6 +35,10 @@ var vignette: ColorRect
 var reticle: Control
 var pause_box: Control
 var status_lbl: Label
+var perks_lbl: Label
+var _status_box: Control
+var _shown_perks: Array = []
+var _shown_upgrades := {}
 var combo_lbl: Label
 var lives_lbl: Label
 var score_lbl: Label
@@ -145,6 +149,7 @@ func bind(m: MatchScene) -> void:
 
 func _status_panel() -> void:
 	var p := UI.panel()
+	_status_box = p
 	p.position = Vector2(24, 20)
 	root.add_child(p)
 	var v := VBoxContainer.new()
@@ -175,6 +180,24 @@ func _status_panel() -> void:
 	v.add_child(lives_lbl)
 	status_lbl = UI.label("", 18, Color(0.6, 0.9, 1.0), true)
 	v.add_child(status_lbl)
+	perks_lbl = UI.label("", 15, Color(1, 0.78, 0.35))
+	perks_lbl.custom_minimum_size.x = 370
+	perks_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	perks_lbl.hide()
+	v.add_child(perks_lbl)
+
+func _update_perks(p: Car) -> void:
+	if p.perks == _shown_perks and p.upgrades == _shown_upgrades:
+		return
+	_shown_perks = p.perks.duplicate()
+	_shown_upgrades = p.upgrades.duplicate()
+	var names := PackedStringArray()
+	for id in p.perks:
+		names.append(Data.PERKS[id].name)
+	for id in p.upgrades:
+		names.append("%s ×%d" % [M.E_UPGRADES[id].name, p.upgrades[id]])
+	perks_lbl.text = "  ·  ".join(names)
+	perks_lbl.visible = not names.is_empty()
 
 ## Special meter, just above the weapon bar: name, key, charges and a recharge bar.
 func _special_meter() -> void:
@@ -350,7 +373,12 @@ func _sp_key() -> String:
 ## First matches: explain the driver's special and how it charges.
 func special_tip() -> void:
 	var p := UI.panel(Color(0.06, 0.03, 0.1, 0.92), Color(1, 0.8, 0.2, 0.95))
-	p.position = Vector2(24, 198)
+	p.position = Vector2(24, _status_box.get_rect().end.y + 12)
+	var follow := func():
+		if is_instance_valid(p):
+			p.position.y = _status_box.get_rect().end.y + 12
+	_status_box.resized.connect(follow)
+	p.tree_exiting.connect(func(): _status_box.resized.disconnect(follow))
 	root.add_child(p)
 	var v := VBoxContainer.new()
 	p.add_child(v)
@@ -546,7 +574,7 @@ func show_draft(next_wave: int, cards: Array, cb: Callable) -> void:
 func _draft_key(e: InputEvent) -> bool:
 	if draft_box == null or not (e is InputEventKey) or not e.pressed or e.echo:
 		return false
-	var k: int = e.keycode - KEY_1
+	var k: int = (e.physical_keycode if e.physical_keycode else e.keycode) - KEY_1
 	var bs: Array = draft_box.get_meta("buttons")
 	if k >= 0 and k < bs.size():
 		get_viewport().set_input_as_handled()
@@ -600,6 +628,7 @@ func tick(dt: float) -> void:
 	if p.shield > 0.0:
 		st.append("SHIELD")
 	status_lbl.text = "  ".join(st)
+	_update_perks(p)
 	var w := p.sel
 	if w == "mg":
 		wname.text = "MACHINE GUN  "

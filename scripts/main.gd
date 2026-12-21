@@ -457,11 +457,20 @@ func _popup(title: String, body: String) -> void:
 	ok.grab_focus.call_deferred()
 	Sfx.play("pickup")
 
+func _garage_heading(v: VBoxContainer, title: String) -> void:
+	var row := HBoxContainer.new()
+	v.add_child(row)
+	var heading := UI.label(title, 44, Color(1, 0.55, 0.12), true, 6)
+	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(heading)
+	row.add_child(UI.label("LEVEL %d    ·    XP %d / %d    ·    %d COINS" % [
+		Game.profile.level, Game.profile.xp, Game.xp_for(Game.profile.level), Game.profile.coins
+	], 20, Color(1, 0.85, 0.2), true))
+
 func _garage() -> void:
 	_ensure_showroom()
 	showroom.show_car(Data.DRIVER_KEYS[sel_idx])
 	_clear()
-	_profile_strip()
 	var c := CenterContainer.new()
 	UI.full(c)
 	screen.add_child(c)
@@ -470,7 +479,7 @@ func _garage() -> void:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 12)
 	p.add_child(v)
-	v.add_child(UI.label("GARAGE", 56, Color(1, 0.55, 0.12), true, 8))
+	_garage_heading(v, "GARAGE")
 	v.add_child(UI.label("Upgrades work on every car. Earn coins by winning, wrecking cars, chaining kills, earning stars and finishing challenges.", 18, Color(0.75, 0.75, 0.75)))
 	var first: Button = null
 	for u in Game.UPGRADES:
@@ -559,9 +568,62 @@ func _garage() -> void:
 				Sfx.play("select")
 				_garage())
 		dr.add_child(b)
+	var footer := HBoxContainer.new()
+	v.add_child(footer)
 	var back := _back_button(_title)
-	v.add_child(back)
+	footer.add_child(back)
+	var equipped := Game.equipped_perk()
+	var perks := UI.button("PASSIVE PERK   /   " + ("NONE" if equipped == "" else Data.PERKS[equipped].name), 22)
+	perks.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	perks.pressed.connect(_perk_shop)
+	footer.add_child(perks)
 	(first if first else back).grab_focus()
+
+func _perk_shop(focus_id := "") -> void:
+	_clear()
+	var center := CenterContainer.new()
+	UI.full(center)
+	screen.add_child(center)
+	var panel := UI.panel(Color(0.04, 0.03, 0.03, 0.96))
+	center.add_child(panel)
+	var v := VBoxContainer.new()
+	panel.add_child(v)
+	v.add_theme_constant_override("separation", 14)
+	_garage_heading(v, "PASSIVE PERKS")
+	v.add_child(UI.label("Equip one for all cars in Tournament, Missions and Battle. Endless starts fresh.", 20))
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 14)
+	grid.add_theme_constant_override("v_separation", 12)
+	v.add_child(grid)
+	var focus: Button
+	for key in Data.PERKS:
+		var id: String = key
+		var perk: Dictionary = Data.PERKS[id]
+		var active := Game.equipped_perk() == id
+		var owned := Game.owns_perk(id)
+		var action := "EQUIPPED  /  REMOVE" if active else "EQUIP"
+		if not owned:
+			action = "BUY & EQUIP   %d ●" % Game.PERK_PRICE
+		var b := UI.button("%s     ·     %s\n%s" % [perk.name, action, perk.desc], 18)
+		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		b.custom_minimum_size = Vector2(590, 116)
+		b.disabled = not owned and Game.profile.coins < Game.PERK_PRICE
+		if active:
+			b.add_theme_stylebox_override("normal", UI.panel_style(Color(0.25, 0.09, 0.02), Color(1, 0.65, 0.15), 3))
+		b.pressed.connect(func():
+			if Game.owns_perk(id):
+				Game.set_perk("" if Game.equipped_perk() == id else id)
+				Sfx.play("select")
+			elif Game.buy_perk(id):
+				Sfx.play("pickup")
+			_perk_shop(id))
+		grid.add_child(b)
+		if not b.disabled and (focus == null or focus_id == id):
+			focus = b
+	var back := _back_button(_garage)
+	v.add_child(back)
+	(focus if focus else back).grab_focus()
 
 # ---------------------------------------------------------------- missions
 var m_sel := 0          # index into the campaign list, or 100+ for the weekly missions

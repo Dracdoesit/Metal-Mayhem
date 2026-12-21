@@ -811,6 +811,14 @@ var reactive_cd := 0.0
 var _scorch_t := 0.0
 var mg_heat := {}   # target instance id -> [first hit time, last hit time] for Hot Barrels
 
+func add_perk(id: String) -> void:
+	if id in perks or not Data.PERKS.has(id):
+		return
+	perks.append(id)
+	if id == "overcharged":
+		sig.max = 1
+		sig.n = mini(sig.n, 1)
+
 func has_perk(p: String) -> bool:
 	return p in perks
 ## Set when a wreck's fire has burnt out.
