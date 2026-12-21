@@ -3,21 +3,19 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://x2tsv3n32vw1"
-path.s3tc="res://.godot/imported/marble_01_arm.jpg-195e6f3975df889533058bcd9acc3d28.s3tc.ctex"
-path.etc2="res://.godot/imported/marble_01_arm.jpg-195e6f3975df889533058bcd9acc3d28.etc2.ctex"
+path="res://.godot/imported/marble_01_arm.jpg-195e6f3975df889533058bcd9acc3d28.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/textures/marble_01_arm.jpg"
-dest_files=["res://.godot/imported/marble_01_arm.jpg-195e6f3975df889533058bcd9acc3d28.s3tc.ctex", "res://.godot/imported/marble_01_arm.jpg-195e6f3975df889533058bcd9acc3d28.etc2.ctex"]
+dest_files=["res://.godot/imported/marble_01_arm.jpg-195e6f3975df889533058bcd9acc3d28.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=4
 compress/high_quality=false
 compress/high_quality_mode=0
 compress/lossy_quality=0.7

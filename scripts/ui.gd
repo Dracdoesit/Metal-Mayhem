@@ -4,7 +4,20 @@ class_name UI
 static var _title_font: Font
 static var _body_font: Font
 
+## Browsers have no system fonts, so the web build carries DejaVu Sans Bold (free licence in
+## fonts/LICENSE_DEJAVU.txt), narrowed to read like the condensed desktop faces. It also has the
+## symbol glyphs (stars, pips, arrows) the menus use.
+static func _web_font(title: bool) -> Font:
+	var fv := FontVariation.new()
+	fv.base_font = load("res://fonts/DejaVuSans-Bold.ttf")
+	fv.variation_transform = Transform2D(Vector2(0.78 if title else 0.86, 0), Vector2(0, 1), Vector2.ZERO)
+	if title:
+		fv.variation_embolden = 0.6
+	return fv
+
 static func title_font() -> Font:
+	if _title_font == null and OS.has_feature("web"):
+		_title_font = _web_font(true)
 	if _title_font == null:
 		var f := SystemFont.new()
 		f.font_names = PackedStringArray(["Impact", "Haettenschweiler", "Arial Black", "Helvetica Neue", "DejaVu Sans"])
@@ -13,6 +26,10 @@ static func title_font() -> Font:
 	return _title_font
 
 static func body_font() -> Font:
+	if _body_font == null and OS.has_feature("web"):
+		_body_font = _web_font(false)
+		# anything that draws with the default font (HUD, touch buttons) gets it too
+		ThemeDB.fallback_font = _body_font
 	if _body_font == null:
 		var f := SystemFont.new()
 		f.font_names = PackedStringArray(["Avenir Next Condensed", "Helvetica Neue", "Arial", "DejaVu Sans"])
