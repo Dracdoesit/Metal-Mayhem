@@ -77,44 +77,102 @@ def grader():
 
 
 # ---------------------------------------------------------------- HORNET: electric hypercar
-# Very low, teardrop canopy far forward, open-wheel style front pods and a huge rear wing.
+# Wide-arch fastback with twin gun fairings and a central swarm launcher.
 def hyper():
     L.reset((0.95, 0.78, 0.05, 1), (0.2, 1.0, 0.4, 1))
     wheels = [(-1.0, 0.0, 1.5, 0.4, 0.38), (1.0, 0.0, 1.5, 0.4, 0.38),
               (-1.02, 0.0, -1.45, 0.43, 0.46), (1.02, 0.0, -1.45, 0.43, 0.46)]
-    body = L.loft("body", [
-        (-2.3, 0.22, 0.55, 0.7, 0.8, 0.9, 0.7),
-        (-1.5, 0.12, 0.55, 0.72, 0.95, 1.05, 0.8),
-        (-0.4, 0.12, 0.45, 0.55, 0.9, 0.98, 0.72),
-        (0.8, 0.12, 0.38, 0.45, 0.75, 0.82, 0.55),
-        (1.8, 0.12, 0.3, 0.36, 0.8, 0.86, 0.6),
-        (2.45, 0.14, 0.2, 0.24, 0.6, 0.64, 0.4),
-    ], "paint", subdiv=2, crease=0.6)
-    L.cut_arches(body, _w4(wheels), pad=0.08)
-    # bubble canopy
-    L.sphere("canopy", 0.62, (0, 0.72, 0.1), "glass", (0.85, 0.55, 1.7), 24)
-    L.loft("canopy_frame", [
-        (-1.1, 0.6, 0.68, 0.74, 0.5, 0.48, 0.3),
-        (-0.9, 0.6, 0.75, 0.85, 0.5, 0.48, 0.3),
-    ], "paint2", subdiv=1)
-    # black stripe and hornet bands
-    L.box("stripe", (0.32, 0.02, 4.4), (0, 0.6, 0.0), "dark", bevel=0.0)
-    for z in (-1.9, -1.6):
-        L.box("band%s" % z, (1.7, 0.03, 0.12), (0, 0.72, z), "dark", bevel=0.0)
-    # side pods with intakes
-    _sym(lambda s: L.box("pod%d" % s, (0.3, 0.32, 1.6), (s * 0.95, 0.45, -0.3), "paint", bevel=0.1, taper=(0.8, 0.9)))
-    _sym(lambda s: L.box("intake%d" % s, (0.28, 0.22, 0.06), (s * 0.95, 0.45, 0.5), "dark", bevel=0.02))
-    # rear wing on swan-neck stays
-    L.box("wing", (2.2, 0.05, 0.55), (0, 1.35, -2.05), "dark", (-0.08, 0, 0), 0.02)
-    _sym(lambda s: L.box("wing_plate%d" % s, (0.04, 0.42, 0.7), (s * 1.1, 1.25, -2.05), "paint", bevel=0.01))
-    _sym(lambda s: L.tube("stay%d" % s, (s * 0.35, 0.65, -1.85), (s * 0.35, 1.36, -2.0), 0.04, "dark"))
-    # stinger: rear spike between the wing stays
-    L.cyl("stinger", 0.12, 0.0, 0.8, (0, 0.55, -2.6), "dark", "z", 12, (PI, 0, 0))
-    L.box("diffuser", (1.6, 0.1, 0.3), (0, 0.2, -2.3), "dark", bevel=0.01)
-    _sym(lambda s: L.box("hl%d" % s, (0.42, 0.04, 0.12), (s * 0.48, 0.3, 2.38), "head", (0, s * 0.25, 0), 0.0))
-    L.box("tail", (1.4, 0.05, 0.04), (0, 0.6, -2.32), "tail", bevel=0.0)
-    _sym(lambda s: L.box("sideglow%d" % s, (0.03, 0.04, 3.0), (s * 1.0, 0.24, 0.0), "glow", bevel=0.0))
-    L.box("splitter", (1.9, 0.04, 0.35), (0, 0.12, 2.3), "dark", bevel=0.01, taper=(0.85, 1.0))
+    # One bevel segment on small trim keeps the mesh light in multi-car matches.
+    def panel(name, size, *args, **kwargs):
+        return L.box(name, size, *args, segs=1 if min(size) < .1 else 2, **kwargs)
+
+    # Wide haunches over the existing suspension. Keep the waist narrow for the intakes.
+    body = L.loft("monocoque", [
+        (-2.34, .08, .53, .67, .86, 1.02, .90),
+        (-2.25, .04, .58, .73, .96, 1.14, .98),
+        (-1.65, .03, .64, .80, 1.10, 1.29, 1.06),
+        (-1.18, .02, .61, .77, 1.08, 1.26, 1.00),
+        (-.65, .02, .50, .65, .94, 1.00, .80),
+        (.38, .02, .48, .61, .88, .96, .77),
+        (1.06, .02, .52, .64, 1.01, 1.18, .96),
+        (1.55, .02, .55, .66, 1.06, 1.24, 1.00),
+        (1.95, .03, .45, .49, 1.02, 1.16, .98),
+        (2.32, .04, .32, .38, .94, 1.02, .82),
+        (2.44, .06, .27, .31, .81, .88, .70),
+    ], "paint", subdiv=2, crease=.72)
+    L.cut_arches(body, _w4(wheels), pad=.095)
+
+    # Fastback cockpit and centre spine.
+    L.loft("windscreen", [
+        (-1.61, .57, .70, .76, .58, .53, .42),
+        (-.75, .55, .87, 1.11, .73, .67, .49),
+        (-.42, .50, .91, 1.16, .76, .67, .51),
+        (.10, .49, .90, 1.13, .75, .66, .48),
+        (.83, .49, .67, .78, .71, .64, .45),
+        (1.13, .51, .58, .63, .63, .58, .42),
+    ], "glass", subdiv=2, crease=.48)
+    panel("roof", (1.0, .065, .67), (0, 1.12, -.27), "paint", bevel=.031, taper=(.88, .8))
+    panel("roof_inlay", (.28, .012, .61), (0, 1.153, -.27), "dark", bevel=.005)
+    panel("deck", (1.15, .09, 1.0), (0, .77, -1.67), "dark", bevel=.04)
+    for i in range(5):
+        panel("louvre", (1.02, .045, .105), (0, .82 + i*.043, -1.89+i*.17),
+              "paint", (-.18, 0, 0), .012)
+    panel("splitter", (2.05, .065, .53), (0, .025, 2.21), "dark", bevel=.028, taper=(.91, .92))
+    panel("nose", (.75, .17, .16), (0, .15, 2.39), "dark", bevel=.025, taper=(.68, .85))
+    panel("nose_light", (.36, .024, .025), (0, .20, 2.47), "glow", bevel=.006)
+
+    L.loft("bonnet_inlay", [
+        (.94, .52, .61, .67, .21, .20, .17),
+        (1.43, .54, .65, .68, .22, .21, .19),
+        (1.62, .53, .63, .65, .21, .19, .17),
+        (2.08, .33, .46, .48, .14, .13, .12),
+        (2.39, .25, .33, .34, .11, .10, .09),
+    ], "dark", subdiv=1, crease=.8)
+
+    # Twin pylons leave the swarm launch point clear above the wing.
+    panel("wing", (2.28, .065, .43), (0, 1.19, -2.07), "dark", (-.14, 0, 0), .024)
+    panel("wing_lip", (2.28, .045, .065), (0, 1.18, -2.28), "paint", bevel=.014)
+    panel("tail_mask", (1.97, .27, .15), (0, .49, -2.31), "dark", bevel=.055)
+    panel("diffuser", (1.99, .14, .48), (0, .09, -2.21), "dark", bevel=.04)
+    L.cyl("swarm_socket", .16, .19, .22, (0, .49, -2.39), "metal", "z", 8)
+    L.cyl("swarm_light", .14, .14, .055, (0, .49, -2.51), "glow", "z", 8)
+    L.cyl("stinger", .012, .115, .43, (0, .49, -2.75), "dark", "z", 8)
+    for s in (-1, 1):
+        L.tube("buttress", (s*.49, 1.08, -.53), (s*.74, .73, -1.66), .064, "paint", 8)
+        L.tube("pillar", (s*.48, 1.105, .02), (s*.69, .57, .94), .032, "paint", 8)
+        panel("sill", (.32, .13, 1.92), (s*.96, .07, .04), "dark", bevel=.04)
+        panel("sill_light", (.025, .028, 1.72), (s*1.118, .087, .04), "glow", bevel=.008)
+        panel("duct", (.23, .36, 1.28), (s*.95, .33, -.15), "dark", bevel=.06,
+              taper=(.77, .66, -.16))
+        panel("blade", (.15, .105, 1.68), (s*1.05, .38, .01), "paint", (.24, 0, 0), .041)
+        for i in range(3):
+            panel("gill", (.05, .26, .066), (s*1.065, .29, -.60+i*.14),
+                  "paint2", (-.39, 0, 0), .012)
+        # Armoured receivers surround the two live gun nodes at x=±0.6, z=1.5.
+        panel("receiver", (.38, .22, 1.05), (s*.60, .624, 1.38), "dark", (.12, 0, 0), .05)
+        panel("cowling", (.34, .112, .79), (s*.60, .782, 1.30), "paint", (.065, 0, 0), .035,
+              taper=(.75, .9))
+        for i in range(3):
+            panel("gun_vent", (.21, .018, .052), (s*.6, .852-i*.008, 1.15+i*.12),
+                  "dark", (.065, 0, 0), .006)
+        L.cyl("barrel_shroud", .104, .089, .34, (s*.6, .71, 1.86), "metal", "z", 12)
+        L.cyl("charge_ring", .092, .092, .032, (s*.6, .71, 2.01), "glow", "z", 12)
+        panel("lamp_mask", (.62, .18, .19), (s*.675, .292, 2.355),
+              "dark", (0, s*.29, 0), .046)
+        for j in range(2):
+            panel("led", (.47-j*.13, .029, .029), (s*.708, .33-j*.067, 2.452),
+                  "head", (0, s*.29, 0), .009)
+        panel("canard", (.15, .20, .43), (s*.955, .135, 2.18), "paint",
+              (.22, s*.12, 0), .024)
+        panel("stay", (.091, .49, .16), (s*.57, .966, -2.01), "dark",
+              (-.32, 0, 0), .02)
+        panel("endplate", (.065, .28, .62), (s*1.12, 1.15, -2.06), "paint",
+              (-.15, 0, -s*.18), .023, taper=(1, .65, -.08))
+        for i in range(3):
+            panel("tail", (.195, .072, .035), (s*(.34+i*.23), .49+i*.025, -2.39),
+                  "tail", (0, 0, s*.12), .012)
+            panel("strake", (.043, .21, .53), (s*(.23+i*.29), .13, -2.26),
+                  "dark", (.18, 0, 0), .013)
     return wheels
 
 

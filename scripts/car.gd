@@ -74,6 +74,7 @@ var engine_force := 0.0
 var steering := 0.0
 var brake := 0.0
 var meshes: Array[GeometryInstance3D] = []
+var damage_materials: Array[ShaderMaterial] = []
 var smoke_fx: GPUParticles3D
 var fire_fx: GPUParticles3D
 var flame_fx: GPUParticles3D
@@ -176,8 +177,11 @@ func setup(k: String, player: bool, hp_mul := 1.0) -> void:
 			if a != b and absf(a.position.z - b.position.z) < 0.05 and signf(a.position.x) != signf(b.position.x):
 				a.mirror = b
 	_engine_n = maxi(1, n_drive)
+	var copies := {}
 	for mi in _all_meshes(self):
 		meshes.append(mi)
+		MK.damage_material(mi, copies)
+	damage_materials.assign(copies.values())
 	# effects
 	smoke_fx = FX.damage_smoke()
 	smoke_fx.emitting = false
@@ -589,14 +593,17 @@ func _process(dt: float) -> void:
 	# damage shows: soot and scorch build up and the panels dent as armor drops
 	var ch := 1.0 if dead else clampf((0.75 - ratio0) * 0.7, 0.0, 0.5)
 	var dn := 1.0 if dead else clampf((1.0 - ratio0) * 1.1, 0.0, 1.0)
+	for m in damage_materials:
+		m.set_shader_parameter("hit_flash", hit_flash)
+		if m.shader != MK._shader:
+			continue
+		m.set_shader_parameter("char_amount", ch)
+		m.set_shader_parameter("dent", dn)
+		m.set_shader_parameter("cloak", 1.0 if cloak > 0.0 else 0.0)
+		m.set_shader_parameter("frozen", 1.0 if frozen > 0.0 else 0.0)
 	for m in meshes:
 		if not is_instance_valid(m):
 			continue
-		m.set_instance_shader_parameter("hit_flash", hit_flash)
-		m.set_instance_shader_parameter("char_amount", ch)
-		m.set_instance_shader_parameter("dent", dn)
-		m.set_instance_shader_parameter("cloak", 1.0 if cloak > 0.0 else 0.0)
-		m.set_instance_shader_parameter("frozen", 1.0 if frozen > 0.0 else 0.0)
 		m.transparency = 0.82 if cloak > 0.0 else 0.0
 	var ratio := hp / max_hp
 	smoke_fx.emitting = not dead and ratio < 0.5
@@ -879,8 +886,8 @@ func burst() -> void:
 		rb.linear_velocity = linear_velocity * 0.6 + out * randf_range(6.0, 14.0) + Vector3(0, randf_range(9.0, 17.0), 0)
 		rb.angular_velocity = Vector3(randf_range(-9, 9), randf_range(-9, 9), randf_range(-9, 9))
 		for m in [mi] + mi.find_children("*", "MeshInstance3D", true, false):
-			if m is GeometryInstance3D:
-				m.set_instance_shader_parameter("char_amount", 0.9)
+			if m is MeshInstance3D:
+				MK.scorch(m, 0.9)
 		var fl := FX.flames(0.6)
 		fl.amount = 10
 		fl.emitting = true

@@ -24,11 +24,6 @@ var _storm_t := 4.0
 var _time := 0.0
 var follow: Array = []        # {node, y}: effects that stay around the camera (blowing snow, dust)
 
-func build(level_key: String) -> void:
-	MK.static_mode = true
-	_build(level_key)
-	MK.static_mode = false
-
 ## Colour grade per arena: [shadow tint, highlight tint, saturation, contrast].
 const GRADE := {
 	"downtown": [Color(0.0, 0.01, 0.03), Color(1.0, 0.98, 0.93), 1.08, 1.06],
@@ -42,7 +37,7 @@ const GRADE := {
 }
 var level_key := ""
 
-func _build(level_key: String) -> void:
+func build(level_key: String) -> void:
 	self.level_key = level_key
 	L = Data.level(level_key)
 	S = L.S

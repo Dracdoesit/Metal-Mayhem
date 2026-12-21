@@ -14,7 +14,7 @@ uniform float rough_mul = 1.0;
 uniform float metal_mul = 1.0;
 uniform float macro = 0.25;
 uniform float wet = 0.0;
-instance uniform float hit_flash = 0.0;
+uniform float hit_flash = 0.0;
 
 varying vec3 wp;
 varying vec3 wn;

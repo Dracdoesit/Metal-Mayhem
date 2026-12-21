@@ -12,7 +12,7 @@ var glow_ring: MeshInstance3D
 var probe: ReflectionProbe
 
 func _ready() -> void:
-	var hq: bool = Game.settings.gfx != "low"
+	var hq: bool = Game.settings.gfx != "low" and RenderingServer.get_current_rendering_method() == "forward_plus"
 	var we := WorldEnvironment.new()
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
@@ -20,7 +20,14 @@ func _ready() -> void:
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.35, 0.33, 0.33)
 	env.ambient_light_energy = 0.35
-	env.reflected_light_source = Environment.REFLECTION_SOURCE_BG
+	# A static studio sky gives the canopy broad reflected strips even without probes.
+	var sky := Sky.new()
+	sky.process_mode = Sky.PROCESS_MODE_QUALITY
+	var studio := ShaderMaterial.new()
+	studio.shader = preload("res://shaders/studio.gdshader")
+	sky.sky_material = studio
+	env.sky = sky
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
 	env.tonemap_exposure = 1.15
 	env.glow_enabled = true
@@ -58,12 +65,12 @@ func _ready() -> void:
 	var tube := CylinderMesh.new()
 	tube.top_radius = 34.0
 	tube.bottom_radius = 34.0
-	tube.height = 30.0
+	tube.height = 60.0
 	tube.radial_segments = 64
 	tube.cap_top = false
 	tube.cap_bottom = false
 	cyc.cull_mode = BaseMaterial3D.CULL_FRONT
-	MK.add(self, tube, cyc, Vector3(0, 15, 6))
+	MK.add(self, tube, cyc, Vector3(0, 14, 6))
 	# softbox panels: big soft light sources that read as long highlights on the paint
 	var soft := MK.glow(Color(1.0, 0.97, 0.93), 3.2)
 	MK.add(self, MK.box(Vector3(16, 0.1, 5)), soft, Vector3(0, 11, 0))
@@ -95,12 +102,14 @@ func _ready() -> void:
 		sl.position = s[0]
 		sl.look_at(Vector3(0, 0.8, 0), Vector3.UP)
 		sl.light_color = s[1]
-		sl.light_energy = s[2]
+		sl.light_energy = s[2] * 0.67
 		sl.spot_range = 45.0
 		sl.spot_angle = s[3]
 		sl.spot_angle_attenuation = 0.6
 		sl.shadow_enabled = true
-		sl.shadow_blur = 2.0
+		sl.shadow_bias = 0.12
+		sl.shadow_normal_bias = 2.0
+		sl.shadow_blur = 1.25
 		sl.light_size = 0.6
 		sl.light_volumetric_fog_energy = 0.8
 	var fill := OmniLight3D.new()
@@ -109,14 +118,15 @@ func _ready() -> void:
 	fill.omni_range = 30
 	add_child(fill)
 	# the softboxes, captured once, give the paint and glass something real to reflect
-	probe = ReflectionProbe.new()
-	probe.size = Vector3(70, 30, 70)
-	probe.position = Vector3(0, 3, 0)
-	probe.update_mode = ReflectionProbe.UPDATE_ONCE
-	probe.intensity = 1.0
-	probe.box_projection = true
-	probe.cull_mask = 1 | 2
-	add_child(probe)
+	if RenderingServer.get_current_rendering_method() == "forward_plus":
+		probe = ReflectionProbe.new()
+		probe.size = Vector3(70, 30, 70)
+		probe.position = Vector3(0, 3, 0)
+		probe.update_mode = ReflectionProbe.UPDATE_ONCE
+		probe.intensity = 0.72
+		probe.box_projection = true
+		probe.cull_mask = 1 | 2
+		add_child(probe)
 	# light haze in the beams
 	var haze := FX.particles("dust", 16, 8.0, "mix", FX.tex_puff(), 6.0)
 	haze.position = Vector3(0, 0.5, -3)

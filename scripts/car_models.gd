@@ -100,12 +100,12 @@ static func build(style: String, d: Dictionary) -> Dictionary:
 	root.name = "Body"
 	var col: Color = d.color
 	var glow: Color = d.glow
-	var P := MK.paint(col)
-	var P2 := MK.paint(col.darkened(0.45))
+	var P := MK.auto_paint(col)
+	var P2 := MK.auto_paint(col.darkened(0.45))
 	var M := MK.metal()
 	var DK := MK.metal(Color(0.09, 0.09, 0.1), 0.6)
 	var CH := MK.chrome()
-	var GL := MK.glass()
+	var GL := MK.cabin_glass()
 	var GW := MK.glow(glow, 5.0)
 	var HL := MK.glow(Color(1.0, 0.95, 0.85), 7.0)
 	var TL := MK.glow(Color(1.0, 0.06, 0.03), 5.0)
@@ -124,7 +124,7 @@ static func build(style: String, d: Dictionary) -> Dictionary:
 				MK.add(root, MK.cyl(0.11, 0.13, 0.25, 12), CH, Vector3(x, 1.36, 1.42))
 			# stripes
 			for x in [-0.28, 0.28]:
-				MK.add(root, MK.box(Vector3(0.22, 0.02, 4.55)), MK.paint(Color(0.92, 0.9, 0.86)), Vector3(x, 0.81, 0.0), Vector3.ZERO)
+				MK.add(root, MK.box(Vector3(0.22, 0.02, 4.55)), MK.auto_paint(Color(0.92, 0.9, 0.86)), Vector3(x, 0.81, 0.0), Vector3.ZERO)
 			# spoiler
 			MK.bb(root, Vector3(2.0, 0.08, 0.45), P2, Vector3(0, 1.22, -2.2), Vector3(-0.12, 0, 0), 0.03)
 			for x in [-0.75, 0.75]:
@@ -149,7 +149,7 @@ static func build(style: String, d: Dictionary) -> Dictionary:
 			MK.bb(root, Vector3(0.6, 0.6, 0.12), DK, Vector3(0, 0.75, -0.05), Vector3(-0.2, 0, 0))
 			MK.bb(root, Vector3(0.62, 0.12, 0.6), DK, Vector3(0, 0.42, 0.25))
 			# cage
-			var tm := MK.paint(col.lightened(0.1))
+			var tm := MK.auto_paint(col.lightened(0.1))
 			var pts := [Vector3(-0.68, 0.3, 1.0), Vector3(0.68, 0.3, 1.0), Vector3(-0.68, 0.3, -1.3), Vector3(0.68, 0.3, -1.3)]
 			var tops := [Vector3(-0.55, 1.55, 0.35), Vector3(0.55, 1.55, 0.35), Vector3(-0.55, 1.55, -0.6), Vector3(0.55, 1.55, -0.6)]
 			for i in 4:
@@ -262,7 +262,7 @@ static func build(style: String, d: Dictionary) -> Dictionary:
 			MK.add(root, MK.taper(2.3, 1.7, 2.15, 1.2, 1.3, -0.2), P, Vector3(0, 1.1, 1.75))
 			MK.add(root, MK.taper(2.17, 0.1, 2.0, 0.1, 0.62, -0.25), GL, Vector3(0, 1.42, 2.4), Vector3(-0.35, 0, 0))
 			MK.bb(root, Vector3(2.4, 2.0, 3.4), P, Vector3(0, 1.5, -0.95), Vector3.ZERO, 0.12)
-			var red := MK.paint(Color(0.75, 0.05, 0.05))
+			var red := MK.auto_paint(Color(0.75, 0.05, 0.05))
 			for s in [-1, 1]:
 				MK.add(root, MK.box(Vector3(0.02, 0.3, 3.4)), red, Vector3(s * 1.205, 1.2, -0.95))
 				MK.add(root, MK.box(Vector3(0.02, 0.6, 0.18)), red, Vector3(s * 1.21, 1.85, -0.95))
@@ -515,14 +515,14 @@ static func _meshes_in(n: Node) -> Array:
 
 static func _role_material(role: String, col: Color, glow: Color) -> Material:
 	match role:
-		"paint": return MK.paint(col)
-		"paint2": return MK.paint(col.darkened(0.45))
-		"trim": return MK.paint(Color(0.92, 0.9, 0.86))
-		"red": return MK.paint(Color(0.75, 0.05, 0.05))
+		"paint": return MK.auto_paint(col)
+		"paint2": return MK.auto_paint(col.darkened(0.45))
+		"trim": return MK.auto_paint(Color(0.92, 0.9, 0.86))
+		"red": return MK.auto_paint(Color(0.75, 0.05, 0.05))
 		"dark": return MK.metal(Color(0.09, 0.09, 0.1), 0.6)
 		"metal": return MK.metal()
 		"chrome": return MK.chrome()
-		"glass": return MK.glass()
+		"glass": return MK.cabin_glass()
 		"rubber": return MK.rubber()
 		"glow": return MK.glow(glow, 5.0)
 		"head": return MK.glow(Color(1.0, 0.95, 0.85), 7.0)
