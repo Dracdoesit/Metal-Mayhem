@@ -73,6 +73,7 @@ def grader():
     _sym(lambda s: L.box("tl%d" % s, (0.3, 0.12, 0.05), (s * 0.85, 1.2, -3.52), "tail", bevel=0.0))
     _sym(lambda s: L.box("glow%d" % s, (0.03, 0.05, 2.4), (s * 1.16, 1.05, -2.2), "glow", bevel=0.0))
     L.arch_flares(_w4(wheels)[2:], "dark", 0.12, 0.6)
+    _bulwark()
     return wheels
 
 
@@ -218,6 +219,7 @@ def utility():
     _sym(lambda s: L.box("tl%d" % s, (0.24, 0.3, 0.05), (s * 0.85, 1.1, -2.92), "tail", bevel=0.0))
     L.box("tail_bar", (2.1, 0.18, 0.15), (0, 0.6, -2.95), "dark", bevel=0.03)
     L.arch_flares(_w4(wheels), "dark", 0.1, 0.5)
+    _volt()
     return wheels
 
 
@@ -253,6 +255,7 @@ def resurfacer():
         L.cyl("nozzle%s" % x, 0.12, 0.16, 0.35, (x, 2.75, -1.9), "chrome", "y", 12)
     _sym(lambda s: L.box("tl%d" % s, (0.3, 0.15, 0.05), (s * 0.8, 1.2, -2.22), "tail", bevel=0.0))
     _sym(lambda s: L.box("glowline%d" % s, (0.03, 0.06, 3.6), (s * 1.17, 0.85, 0.0), "glow", bevel=0.0))
+    _glacier()
     return wheels
 
 
@@ -293,6 +296,7 @@ def garbage():
     _sym(lambda s: L.box("tl%d" % s, (0.3, 0.16, 0.05), (s * 1.05, 0.85, -3.3), "tail", bevel=0.0))
     _sym(lambda s: L.box("step%d" % s, (0.2, 0.06, 0.6), (s * 1.3, 0.75, -2.9), "metal", bevel=0.01))
     L.arch_flares(_w4(wheels), "dark", 0.12, 0.6)
+    _cinder()
     return wheels
 
 
@@ -342,6 +346,7 @@ def airboat():
     _sym(lambda s: L.box("hl%d" % s, (0.24, 0.14, 0.05), (s * 0.35, 1.0, 2.38), "head", bevel=0.0))
     _sym(lambda s: L.box("tl%d" % s, (0.2, 0.14, 0.05), (s * 0.8, 0.8, -2.02), "tail", bevel=0.0))
     L.box("glow_bow", (0.6, 0.04, 0.04), (0, 0.98, 2.3), "glow", bevel=0.0)
+    _gale(wheels)
     return wheels
 
 
@@ -382,6 +387,7 @@ def apc():
     _sym(lambda s: L.box("tl%d" % s, (0.25, 0.12, 0.05), (s * 1.0, 1.0, -2.93), "tail", bevel=0.0))
     _sym(lambda s: L.cyl("antenna%d" % s, 0.02, 0.01, 1.6, (s * 0.8, 2.8, -2.4), "dark", "y", 6))
     _sym(lambda s: L.box("glow%d" % s, (0.03, 0.05, 4.6), (s * 1.31, 1.25, -0.2), "glow", bevel=0.0))
+    _rampart()
     return wheels
 
 
@@ -427,7 +433,173 @@ def tuner():
     _sym(lambda s: L.box("hl%d" % s, (0.42, 0.1, 0.06), (s * 0.6, 0.55, 2.08), "head", (0, s * 0.2, 0), 0.0))
     L.box("tail", (1.7, 0.08, 0.04), (0, 0.85, -2.02), "tail", bevel=0.0)
     _sym(lambda s: L.cyl("exhaust%d" % s, 0.11, 0.11, 0.25, (s * 0.25, 0.25, -2.05), "chrome", "z", 16))
+    _mirage()
     return wheels
+
+
+# Silhouette and mechanical assemblies. All measurements in body-local metres.
+def _panel(name, size, at, role="dark", tilt=0, taper=None):
+    L.box(name, size, at, role, (tilt, 0, 0), min(0.04, min(size)*0.23), 2, taper)
+
+
+def _jet(x, y, z, r, light="glow"):
+    for radius, depth, role in [(1, 0, "metal"), (0.84, -0.04, "dark"),
+                                (0.63, -0.055, light), (0.38, -0.07, "dark")]:
+        L.cyl("thruster", r*radius, r*radius, 0.24, (x, y, z+depth), role, "z", 16)
+
+
+def _bulwark():
+    # Split impact shovel with hydraulic outriggers and replaceable teeth.
+    for s in (-1, 1):
+        L.box("plough", (1.36, 0.84, 0.21), (s*0.64, 0.62, 3.59), "paint",
+              (-0.24, s*0.28, 0), 0.05)
+        for y, z, role in [(0.28, 3.78, "metal"), (0.9, 3.61, "hazard")]:
+            L.box("blade_edge", (1.34, 0.13, 0.13), (s*0.64, y, z), role, (0, s*0.28, 0), 0.02)
+        for i in range(4):
+            x=0.16+i*0.31
+            _panel("tooth", (0.21, 0.18, 0.34), (s*x, 0.2, 4.0-x*0.28), "dark", -0.28, (0.76, 0.7))
+        L.tube("ram", (s*0.53, 1.18, 2.69), (s*1.06, 0.62, 3.38), 0.09, "metal")
+        L.tube("brace", (s*0.32, 1.48, 0.38), (s*0.93, 1.72, -0.56), 0.075, "dark")
+        _panel("tower", (0.38, 1.45, 0.54), (s*0.92, 2.12, -2.39), "paint2", 0, (0.75, 0.8))
+        _panel("guard", (0.24, 1.18, 0.26), (s*0.93, 2.01, -3.47), "dark")
+        _jet(s*0.54, 1.05, -3.51, 0.24, "amber")
+        for i in range(3):
+            _panel("worklight", (0.22, 0.13, 0.14), (s*(0.22+i*0.31), 2.93, -0.28), "head")
+    _panel("counterweight", (2.42, 0.31, 0.25), (0, 0.62, -3.56), "hazard")
+    _panel("rear_window", (1.54, 0.86, 0.12), (0, 2.28, -2.06), "glass")
+    for i in range(4):
+        _panel("rear_louvre", (1.66, 0.055, 0.19), (0, 2.0+i*0.2, -2.15), "dark", 0.25)
+
+
+def _volt():
+    # Paired transformer banks, copper windings and ceramic separators.
+    for s in (-1, 1):
+        x=s*0.86
+        L.tube("conduit", (x, 1.72, -0.48), (x, 2.18, -1.89), 0.062, "gold")
+        for i in range(9):
+            r=0.225 if i%2==0 else 0.16
+            L.cyl("winding", r, r, 0.09, (x, 1.81+i*0.107, -2.15),
+                  "gold" if i%2==0 else "glow", "y", 16)
+        L.sphere("terminal", 0.19, (x, 2.78, -2.15), "chrome", segs=12)
+        _panel("battery", (0.55, 0.61, 0.4), (s*0.4, 1.27, -2.79), "paint2")
+        for j in range(4):
+            _panel("charge", (0.38, 0.05, 0.04), (s*0.4, 1.09+j*0.12, -3.01), "glow")
+        for i in range(4):
+            _panel("hood_gill", (0.48, 0.08, 0.095), (s*0.5, 1.33, 1.76+i*0.19), "dark", -0.25)
+        L.tube("bullbar", (s*0.74, 0.48, 2.93), (s*0.74, 1.29, 2.84), 0.064, "chrome")
+        _panel("mirror", (0.26, 0.27, 0.15), (s*1.14, 1.78, 1.22), "dark")
+    _panel("brush_guard", (1.65, 0.1, 0.12), (0, 1.22, 2.87), "chrome")
+    _panel("rear_step", (2.21, 0.17, 0.25), (0, 0.73, -2.96), "hazard")
+
+
+def _glacier():
+    # Twin refrigeration turbines and swept cryogenic heat sinks.
+    for s in (-1, 1):
+        _panel("compressor", (0.93, 0.97, 0.63), (s*0.54, 1.95, -2.05), "paint2", 0, (0.84, 0.8))
+        _jet(s*0.54, 1.98, -2.37, 0.38)
+        for i in range(5):
+            z=-1.53+i*0.41
+            _panel("fin", (0.2, 0.94-i*0.085, 0.26), (s*1.02, 2.16, z), "metal", 0.36, (0.52, 0.46))
+            _panel("cold_seam", (0.04, 0.54, 0.077), (s*1.124, 2.02, z), "glow", 0.36)
+        _panel("side_pod", (0.22, 0.57, 1.64), (s*1.13, 1.22, 0.04), "paint2")
+        for j in range(3):
+            _panel("slot", (0.045, 0.055, 1.24), (s*1.25, 1.1+j*0.12, 0.04), "dark")
+        L.tube("feed", (s*0.91, 1.84, -2.21), (s*1.03, 0.59, -2.49), 0.064, "chrome")
+    _panel("visor", (2.22, 0.14, 0.38), (0, 2.98, 2.03), "dark", -0.14)
+    _panel("strip", (1.96, 0.039, 0.06), (0, 2.98, 2.22), "glow")
+    _panel("intake", (1.06, 0.34, 0.17), (0, 1.32, 2.19), "dark")
+
+
+def _cinder():
+    # Exposed furnace mouth with raised bars and heavy hinged jaws.
+    _panel("firebox", (2.02, 1.27, 0.24), (0, 1.53, -3.39), "dark", 0.15)
+    _panel("embers", (1.74, 1.02, 0.09), (0, 1.53, -3.56), "glow", 0.15)
+    for i in range(-4, 5):
+        _panel("grate", (0.084, 1.22, 0.12), (i*0.19, 1.53, -3.66), "metal", 0.15)
+    for s in (-1, 1):
+        _panel("jaw", (0.28, 1.84, 0.38), (s*1.07, 1.54, -3.33), "hazard", 0.15)
+        L.tube("piston", (s*1.24, 2.64, -1.55), (s*1.28, 1.72, -3.27), 0.092, "metal")
+        _panel("shield", (0.14, 1.12, 2.74), (s*1.29, 1.79, -0.23), "paint2")
+        for j in range(6):
+            z=-1.23+j*0.39
+            _panel("vent", (0.09, 0.82, 0.21), (s*1.37, 1.78, z), "dark", -0.32)
+            _panel("heat", (0.064, 0.56, 0.084), (s*1.42, 1.78, z), "glow", -0.32)
+        for j in range(3):
+            L.cyl("collar", 0.24, 0.24, 0.12, (s*0.7, 3.12+j*0.33, -1.6), "dark", "y", 16)
+        _panel("brow", (1.22, 0.17, 0.45), (s*0.6, 2.39, 2.96), "paint2", -0.17)
+    L.cyl("stack", 0.22, 0.18, 1.6, (-0.7, 3.4, -1.6), "metal", "y", 16)
+    L.cyl("lip", 0.26, 0.24, 0.12, (-0.7, 4.25, -1.6), "dark", "y", 16)
+    _panel("sill", (2.32, 0.24, 0.4), (0, 0.86, -3.62), "metal")
+
+
+def _gale(wheels):
+    # Spray canopy with a tubular rollover cage, flotation pods and fan shroud.
+    for x, y, z, radius, width in wheels:
+        inner = math.copysign(abs(x) - width / 2 + 0.04, x)
+        for side in (-1, 1):
+            L.tube("wishbone", (x * 0.35, 0.45, z + side * 0.32),
+                   (inner, y, z), 0.066, "dark")
+        L.tube("shock", (x * 0.61, 0.71, z), (inner, y, z), 0.052, "metal")
+    _panel("canopy", (1.56, 0.11, 1.42), (0, 2.83, -0.12), "paint", 0.06, (0.8, 0.84))
+    _panel("windscreen", (1.28, 0.91, 0.072), (0, 2.32, 0.84), "glass", -0.53)
+    for s in (-1, 1):
+        L.tube("pillar", (s*0.82, 0.93, 1.65), (s*0.65, 2.82, 0.52), 0.058, "metal")
+        L.tube("rear_pillar", (s*0.85, 0.93, -1.2), (s*0.65, 2.8, -0.74), 0.068, "metal")
+        L.tube("rail", (s*0.93, 1.16, 1.46), (s*0.93, 1.16, -1.08), 0.05, "chrome")
+        L.cyl("float", 0.21, 0.21, 2.92, (s*0.96, 1.04, 0.04), "paint", "z", 16, bevel=0.055)
+        for z in [-1, 0.95]:
+            L.cyl("strap", 0.23, 0.23, 0.1, (s*0.96, 1.04, z), "dark", "z", 16)
+        L.tube("rudder_link", (s*0.5, 2.4, -2.66), (s*0.5, 2.4, -2.33), 0.044, "chrome")
+        _panel("tab", (0.08, 0.14, 0.54), (s*0.5, 2.52, -2.64), "trim")
+    L.torus("fan_light", 1.17, 0.024, (0, 2.3, -2.37), "glow", "z", 36)
+    _jet(0, 2.3, -2.36, 0.21)
+    _panel("bow", (1.54, 0.17, 0.34), (0, 1.04, 1.88), "paint2", 0.14)
+
+
+def _rampart():
+    # Reactive armour, paired launcher pods, periscope and rear access ramp.
+    for s in (-1, 1):
+        _panel("pod", (0.46, 0.54, 1.35), (s*0.83, 2.36, -0.53), "paint2", 0, (0.84, 0.92))
+        for i in [-1, 1]:
+            for j in [-1, 1]:
+                x=s*0.83+i*0.096
+                y=2.36+j*0.11
+                L.cyl("port", 0.086, 0.086, 0.12, (x, y, 0.15), "dark", "z", 10)
+                L.cyl("cap", 0.055, 0.055, 0.04, (x, y, 0.21), "amber", "z", 10)
+        for i in range(7):
+            z=-2.38+0.66*i
+            _panel("tile", (0.22, 0.43, 0.59), (s*1.26, 1.29, z), "paint2" if i%3 else "metal", 0.12)
+            _panel("inset", (0.03, 0.12, 0.34), (s*1.375, 1.31, z), "dark")
+        _panel("rear_lamp", (0.24, 0.65, 0.18), (s*0.91, 1.26, -2.92), "dark")
+        for i in range(3):
+            _panel("tail_slit", (0.16, 0.077, 0.04), (s*0.91, 1.1+0.16*i, -3.025), "tail")
+        for j in range(4):
+            _panel("engine_slats", (0.52, 0.06, 0.13), (s*0.54, 2.01, -2.43+j*0.19), "dark", -0.2)
+    _panel("sensor", (0.71, 0.25, 0.37), (0, 2.74, -0.23), "dark")
+    _panel("optic", (0.5, 0.095, 0.05), (0, 2.76, -0.035), "glow")
+    _panel("ramp", (1.54, 1.33, 0.11), (0, 1.17, -2.9), "paint2")
+    _panel("rear_step", (2.26, 0.22, 0.38), (0, 0.55, -3.02), "metal")
+
+
+def _mirage():
+    # Split aero channels, projector fins and illuminated diffuser.
+    for s in (-1, 1):
+        _panel("endplate", (0.063, 0.36, 0.66), (s*0.995, 1.43, -1.86), "paint2", -0.17)
+        _panel("wing_light", (0.84, 0.035, 0.055), (s*0.52, 1.47, -2.075), "glow")
+        _panel("skirt", (0.2, 0.16, 1.64), (s*1.045, 0.22, 0), "dark", 0, (0.78, 0.92))
+        _panel("sill", (0.044, 0.039, 1.59), (s*1.147, 0.23, 0), "glow")
+        _panel("duct", (0.43, 0.12, 0.69), (s*0.51, 0.745, 1.23), "paint2", 0.135, (0.77, 0.8))
+        for j in range(4):
+            _panel("vent", (0.31, 0.042, 0.064), (s*0.51, 0.845-j*0.019, 1.02+j*0.14), "dark", 0.29)
+        _panel("brake_intake", (0.37, 0.18, 0.19), (s*0.7, 0.33, 2.02), "dark")
+        L.tube("window_frame", (s*0.86, 0.81, 0.77), (s*0.66, 1.29, 0.02), 0.038, "paint")
+        L.tube("pillar", (s*0.91, 0.81, -1.67), (s*0.65, 1.23, -1.23), 0.062, "paint")
+        _jet(s*0.73, 0.45, -2.02, 0.135)
+    _panel("diffuser", (1.81, 0.22, 0.24), (0, 0.46, -1.99), "dark")
+    for i in range(-3, 4):
+        _panel("strake", (0.042, 0.22, 0.4), (i*0.18, 0.37, -2.04), "metal", -0.15)
+    _panel("grille", (1.06, 0.21, 0.13), (0, 0.34, 2.095), "dark")
+    _panel("lip", (0.94, 0.032, 0.05), (0, 0.23, 2.17), "glow")
 
 
 BUILDERS = {"grader": grader, "hyper": hyper, "utility": utility, "resurfacer": resurfacer,

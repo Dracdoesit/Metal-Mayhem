@@ -97,6 +97,31 @@ func buy_driver(k: String) -> bool:
 	save()
 	return true
 
+## Garage perks: buy any Endless perk for good, equip one for Tournament, Missions and Battle.
+const PERK_PRICE := 600
+
+func owns_perk(id: String) -> bool:
+	return id in profile.get("owned_perks", [])
+
+func buy_perk(id: String) -> bool:
+	if owns_perk(id) or profile.coins < PERK_PRICE:
+		return false
+	profile.coins -= PERK_PRICE
+	if not profile.has("owned_perks"):
+		profile["owned_perks"] = []
+	profile.owned_perks.append(id)
+	profile["equip_perk"] = id
+	save()
+	return true
+
+func equip_perk(id: String) -> void:
+	profile["equip_perk"] = id if owns_perk(id) else ""
+	save()
+
+func equipped_perk() -> String:
+	var id: String = profile.get("equip_perk", "")
+	return id if owns_perk(id) else ""
+
 func buy_upgrade(k: String) -> bool:
 	var l := upg(k)
 	if l >= UPG_MAX or profile.coins < UPG_COST[l]:

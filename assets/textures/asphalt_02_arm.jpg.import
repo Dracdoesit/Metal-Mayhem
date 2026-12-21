@@ -3,21 +3,19 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bvwr8ojl8buar"
-path.s3tc="res://.godot/imported/asphalt_02_arm.jpg-1bc2994dc6970a5c2d764d4260721ade.s3tc.ctex"
-path.etc2="res://.godot/imported/asphalt_02_arm.jpg-1bc2994dc6970a5c2d764d4260721ade.etc2.ctex"
+path="res://.godot/imported/asphalt_02_arm.jpg-1bc2994dc6970a5c2d764d4260721ade.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/textures/asphalt_02_arm.jpg"
-dest_files=["res://.godot/imported/asphalt_02_arm.jpg-1bc2994dc6970a5c2d764d4260721ade.s3tc.ctex", "res://.godot/imported/asphalt_02_arm.jpg-1bc2994dc6970a5c2d764d4260721ade.etc2.ctex"]
+dest_files=["res://.godot/imported/asphalt_02_arm.jpg-1bc2994dc6970a5c2d764d4260721ade.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=4
 compress/high_quality=false
 compress/high_quality_mode=0
 compress/lossy_quality=0.7

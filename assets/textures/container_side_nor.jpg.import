@@ -3,21 +3,19 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dw8468dviot0i"
-path.s3tc="res://.godot/imported/container_side_nor.jpg-87487277790d76595e23ba83c7790302.s3tc.ctex"
-path.etc2="res://.godot/imported/container_side_nor.jpg-87487277790d76595e23ba83c7790302.etc2.ctex"
+path="res://.godot/imported/container_side_nor.jpg-87487277790d76595e23ba83c7790302.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/textures/container_side_nor.jpg"
-dest_files=["res://.godot/imported/container_side_nor.jpg-87487277790d76595e23ba83c7790302.s3tc.ctex", "res://.godot/imported/container_side_nor.jpg-87487277790d76595e23ba83c7790302.etc2.ctex"]
+dest_files=["res://.godot/imported/container_side_nor.jpg-87487277790d76595e23ba83c7790302.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=4
 compress/high_quality=false
 compress/high_quality_mode=0
 compress/lossy_quality=0.7

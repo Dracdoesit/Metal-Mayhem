@@ -104,7 +104,7 @@ const PROJ := {
 const PERKS := {
 	"vampire": {"name": "VAMPIRE BUMPER", "desc": "Rams heal you for 35% of the damage they deal."},
 	"scorched": {"name": "SCORCHED TIRES", "desc": "Drifts longer than 1 second leave a trail of fire."},
-	"overcharged": {"name": "OVERCHARGED CORE", "desc": "Special holds 1 charge, but hits 50% harder and wider."},
+	"overcharged": {"name": "OVERCHARGED CORE", "desc": "Special holds 1 charge, but for 3 s after you use it your specials and missiles hit 50% harder and wider."},
 	"salvage": {"name": "SALVAGE MAGNET", "desc": "Your kills drop armor and a missile pack."},
 	"hot_barrels": {"name": "HOT BARRELS", "desc": "2 seconds of gunfire on one car sets it on fire."},
 	"nitro": {"name": "NITRO SURGE", "desc": "Turbo refills twice as fast, rams hit 35% harder."},

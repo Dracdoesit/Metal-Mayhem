@@ -69,7 +69,13 @@ func think(dt: float, M) -> void:
 			away2.y = 0.0
 			dest = p + away2.normalized().rotated(Vector3.UP, 0.6 * orbit) * 25.0
 	elif state == "seek" and pad != null:
-		dest = pad.pos
+		# someone else got there first (a drop was picked up, or a pad is respawning)
+		if pad.get("taken", false) or float(pad.get("t", 0.0)) > 0.0:
+			pad = null
+			state = "patrol"
+			think_t = 0.0
+		else:
+			dest = pad.pos
 	# no shoving matches: after a few seconds stuck nose-to-nose, peel off and come back for another pass
 	if state == "attack" and is_instance_valid(target):
 		if p.distance_to(target.global_position) < 10.0 and car.speed() < 9.0:
@@ -231,6 +237,19 @@ func _choose(M) -> void:
 			wander = M.arena.random_nav_point() if M.arena.district else Vector3(randf_range(-80, 80), 0, randf_range(-80, 80))
 		goal = wander
 		return
+	# a power crate is worth a detour: up to two bots race the player for it
+	if not car.minion:
+		for d in M.drops:
+			if d.type != "crate" or d.taken or d.pos.distance_to(car.global_position) > 130.0:
+				continue
+			var racing := 0
+			for a in M.ais:
+				if a != self and a.state == "seek" and a.pad == d:
+					racing += 1
+			if racing < 2:
+				state = "seek"
+				pad = d
+				return
 	# survival first
 	if car.hp < car.max_hp * 0.35:
 		var hp_pad = M.nearest_pad(car.global_position, ["health"])

@@ -108,6 +108,9 @@ func setup(lvl: String, player_key: String, foe_keys: Array, boss_key := "") -> 
 		for i in range(1, count):
 			order[i] = near[mini(i - 1, near.size() - 1)] if near.size() > 0 else order[i]
 	player = _spawn(player_key, true, sp[order[0]], 1.25, arena.spawn_heads[order[0]])
+	# the garage perk rides along in offline modes; Endless drafts its own
+	if not endless and not Net.online and Game.equipped_perk() != "":
+		_add_perk(player, Game.equipped_perk())
 	var D: Dictionary = Game.diff()
 	var idx := 1
 	for k in foe_keys:
@@ -171,6 +174,9 @@ func setup(lvl: String, player_key: String, foe_keys: Array, boss_key := "") -> 
 		touch = TouchControls.new()
 		tl.add_child(touch)
 	hud.bind(self)
+	if touch and hud.speed_lbl:
+		# the FIRE button sits where the speed readout is
+		hud.speed_lbl.visible = false
 	hud.resume.connect(_resume)
 	hud.restart.connect(func(): _unpause(); restart_requested.emit())
 	hud.quit.connect(func(): _unpause(); quit_requested.emit())
@@ -1437,8 +1443,6 @@ func _update_pickups() -> void:
 				continue
 			if Vector2(c.global_position.x - p.pos.x, c.global_position.z - p.pos.z).length() > 3.4 or absf(c.global_position.y - p.pos.y) > 3.0:
 				continue
-			if absf(c.global_position.y - p.pos.y) > 4.0:
-				continue
 			if c.puppet:
 				continue
 			if _give(c, p.type):
@@ -1859,6 +1863,14 @@ func _endless_cleared() -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		hud.show_draft(e_wave + 1, cards, _endless_pick))
 
+func _add_perk(c: Car, id: String) -> void:
+	if id in c.perks or not Data.PERKS.has(id):
+		return
+	c.perks.append(id)
+	if id == "overcharged":
+		c.sig.max = 1
+		c.sig.n = mini(c.sig.n, 1)
+
 func _endless_pick(id: String) -> void:
 	get_tree().paused = false
 	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
@@ -1877,10 +1889,7 @@ func _endless_pick(id: String) -> void:
 				player.dmg_mul *= 1.12
 		hud.toast(E_UPGRADES[id].name)
 	else:
-		player.perks.append(id)
-		if id == "overcharged":
-			player.sig.max = 1
-			player.sig.n = mini(player.sig.n, 1)
+		_add_perk(player, id)
 		hud.toast(Data.PERKS[id].name)
 	e_wave += 1
 	if e_wave % 4 == 0:
@@ -2173,7 +2182,12 @@ func _respawn_player() -> void:
 	st.lives_lost += 1
 	player = _spawn(old.key, true, best, 1.25, best_h)
 	player.weapons = old.weapons.duplicate()
-	player.sig.n = old.sig.n
+	# perks and Endless upgrades survive a respawn
+	for pk in old.perks:
+		_add_perk(player, pk)
+	player.upgrades = old.upgrades.duplicate()
+	player.dmg_mul = old.dmg_mul
+	player.sig.n = mini(old.sig.n, player.sig.max)
 	player.shield = 3.0
 	muzzle_light.reparent(player, false)
 	muzzle_light.position = Vector3(0, 1.5, 3.0)

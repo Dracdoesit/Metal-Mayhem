@@ -3,21 +3,19 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bt2cefox6i4yf"
-path.s3tc="res://.godot/imported/cliff_side_arm.jpg-09eeca27afa51339f5e1915a4961130b.s3tc.ctex"
-path.etc2="res://.godot/imported/cliff_side_arm.jpg-09eeca27afa51339f5e1915a4961130b.etc2.ctex"
+path="res://.godot/imported/cliff_side_arm.jpg-09eeca27afa51339f5e1915a4961130b.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/textures/cliff_side_arm.jpg"
-dest_files=["res://.godot/imported/cliff_side_arm.jpg-09eeca27afa51339f5e1915a4961130b.s3tc.ctex", "res://.godot/imported/cliff_side_arm.jpg-09eeca27afa51339f5e1915a4961130b.etc2.ctex"]
+dest_files=["res://.godot/imported/cliff_side_arm.jpg-09eeca27afa51339f5e1915a4961130b.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=4
 compress/high_quality=false
 compress/high_quality_mode=0
 compress/lossy_quality=0.7

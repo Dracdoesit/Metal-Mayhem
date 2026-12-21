@@ -3,21 +3,19 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dq8ypek7m1mln"
-path.s3tc="res://.godot/imported/red_sandstone_wall_arm.jpg-74a2565c139166ac4998a8ab9ce401ca.s3tc.ctex"
-path.etc2="res://.godot/imported/red_sandstone_wall_arm.jpg-74a2565c139166ac4998a8ab9ce401ca.etc2.ctex"
+path="res://.godot/imported/red_sandstone_wall_arm.jpg-74a2565c139166ac4998a8ab9ce401ca.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/textures/red_sandstone_wall_arm.jpg"
-dest_files=["res://.godot/imported/red_sandstone_wall_arm.jpg-74a2565c139166ac4998a8ab9ce401ca.s3tc.ctex", "res://.godot/imported/red_sandstone_wall_arm.jpg-74a2565c139166ac4998a8ab9ce401ca.etc2.ctex"]
+dest_files=["res://.godot/imported/red_sandstone_wall_arm.jpg-74a2565c139166ac4998a8ab9ce401ca.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=4
 compress/high_quality=false
 compress/high_quality_mode=0
 compress/lossy_quality=0.7

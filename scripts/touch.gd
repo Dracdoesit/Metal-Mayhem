@@ -47,7 +47,10 @@ func _layout() -> void:
 		{"action": "handbrake", "centre": Vector2(s.x - u * 2.75, s.y - u * 2.45), "r": u * 0.6, "label": "DRIFT", "col": Color(1.0, 0.85, 0.3), "id": -1},
 		{"action": "use_special", "centre": Vector2(s.x - u * 2.65, s.y - u * 4.0), "r": u * 0.62, "label": "SPECIAL", "col": Color(0.9, 0.5, 1.0), "id": -1},
 		{"action": "quick_turn", "centre": Vector2(s.x - u * 4.4, s.y - u * 2.0), "r": u * 0.5, "label": "180", "col": Color(0.6, 1.0, 0.6), "id": -1},
-		{"action": "pause", "centre": Vector2(s.x * 0.5 + 230.0, u * 0.55), "r": u * 0.38, "label": "II", "col": Color(0.9, 0.9, 0.9), "id": -1},
+		{"action": "energy_shield", "centre": Vector2(s.x - u * 4.55, s.y - u * 3.55), "r": u * 0.42, "label": "SHIELD", "col": Color(0.3, 0.9, 1.0), "id": -1},
+		{"action": "energy_freeze", "centre": Vector2(s.x - u * 3.85, s.y - u * 4.6), "r": u * 0.42, "label": "FREEZE", "col": Color(0.6, 0.85, 1.0), "id": -1},
+		{"action": "energy_jump", "centre": Vector2(s.x - u * 5.45, s.y - u * 2.75), "r": u * 0.42, "label": "JUMP", "col": Color(0.5, 1.0, 0.5), "id": -1},
+		{"action": "pause", "centre": Vector2(s.x * 0.73, u * 0.55), "r": u * 0.38, "label": "II", "col": Color(0.9, 0.9, 0.9), "id": -1},
 	]
 	queue_redraw()
 
@@ -84,7 +87,7 @@ func _input(e: InputEvent) -> void:
 			_apply_stick()
 
 func _press(action: String, on: bool) -> void:
-	if action == "pause" or action == "weapon_next":
+	if action in ["pause", "weapon_next", "energy_shield", "energy_freeze", "energy_jump"]:
 		if on:
 			var ev := InputEventAction.new()
 			ev.action = action

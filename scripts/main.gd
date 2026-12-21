@@ -11,6 +11,7 @@ var b_foes := 5
 var args := {}
 
 func _ready() -> void:
+	UI.body_font()
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	ui = CanvasLayer.new()
 	ui.layer = 10
@@ -373,7 +374,9 @@ func _title() -> void:
 	v.add_child(b4)
 	var b5 := UI.button("QUIT", 28)
 	b5.pressed.connect(func(): get_tree().quit())
-	v.add_child(b5)
+	# a browser tab can't be quit from inside the game
+	if not OS.has_feature("web"):
+		v.add_child(b5)
 	b1.grab_focus()
 	var bonus := Game.claim_daily_bonus()
 	_profile_strip()
@@ -457,108 +460,168 @@ func _popup(title: String, body: String) -> void:
 	ok.grab_focus.call_deferred()
 	Sfx.play("pickup")
 
+var garage_tab := "upgrades"
+
 func _garage() -> void:
 	_ensure_showroom()
 	showroom.show_car(Data.DRIVER_KEYS[sel_idx])
 	_clear()
 	_profile_strip()
-	var c := CenterContainer.new()
+	# panel on the left so the painted car on the turntable stays in view
+	var c := MarginContainer.new()
 	UI.full(c)
+	c.add_theme_constant_override("margin_left", 40)
 	screen.add_child(c)
 	var p := UI.panel(Color(0.04, 0.03, 0.03, 0.92))
+	p.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	p.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	c.add_child(p)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 12)
 	p.add_child(v)
 	v.add_child(UI.label("GARAGE", 56, Color(1, 0.55, 0.12), true, 8))
-	v.add_child(UI.label("Upgrades work on every car. Earn coins by winning, wrecking cars, chaining kills, earning stars and finishing challenges.", 18, Color(0.75, 0.75, 0.75)))
 	var first: Button = null
-	for u in Game.UPGRADES:
-		var k: String = u[0]
-		var l := Game.upg(k)
-		var h := HBoxContainer.new()
-		h.add_theme_constant_override("separation", 16)
-		var vv := VBoxContainer.new()
-		vv.custom_minimum_size = Vector2(380, 0)
-		vv.add_child(UI.label(u[1], 26, Color(0.95, 0.92, 0.88), true, 3))
-		vv.add_child(UI.label(u[2], 16, Color(0.7, 0.7, 0.7)))
-		h.add_child(vv)
-		var pips := UI.label("■".repeat(l) + "□".repeat(Game.UPG_MAX - l), 30, Color(1, 0.6, 0.15), true)
-		pips.custom_minimum_size = Vector2(190, 0)
-		h.add_child(pips)
-		var b: Button
-		if l >= Game.UPG_MAX:
-			b = UI.button("MAXED", 24)
-			b.disabled = true
-		else:
-			var cost: int = Game.UPG_COST[l]
-			b = UI.button("UPGRADE  %d ●" % cost, 24)
-			b.disabled = Game.profile.coins < cost
+	var tr := HBoxContainer.new()
+	tr.add_theme_constant_override("separation", 8)
+	v.add_child(tr)
+	for t in [["upgrades", "UPGRADES"], ["paint", "PAINT"], ["perks", "PERKS"]]:
+		var tb := UI.button(t[1], 22)
+		tb.custom_minimum_size = Vector2(200, 46)
+		tb.disabled = garage_tab == t[0]
+		tb.pressed.connect(func(): garage_tab = t[0]; Sfx.play("click"); _garage())
+		tr.add_child(tb)
+		if first == null and not tb.disabled:
+			first = tb
+	first = null
+	if garage_tab == "upgrades":
+		var intro := UI.label("Upgrades work on every car. Earn coins by winning, wrecking cars, chaining kills, earning stars and finishing challenges.", 18, Color(0.75, 0.75, 0.75))
+		intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		intro.custom_minimum_size = Vector2(760, 0)
+		v.add_child(intro)
+		for u in Game.UPGRADES:
+			var k: String = u[0]
+			var l := Game.upg(k)
+			var h := HBoxContainer.new()
+			h.add_theme_constant_override("separation", 16)
+			var vv := VBoxContainer.new()
+			vv.custom_minimum_size = Vector2(300, 0)
+			vv.add_child(UI.label(u[1], 26, Color(0.95, 0.92, 0.88), true, 3))
+			vv.add_child(UI.label(u[2], 16, Color(0.7, 0.7, 0.7)))
+			h.add_child(vv)
+			var pips := UI.label("■".repeat(l) + "□".repeat(Game.UPG_MAX - l), 30, Color(1, 0.6, 0.15), true)
+			pips.custom_minimum_size = Vector2(190, 0)
+			h.add_child(pips)
+			var b: Button
+			if l >= Game.UPG_MAX:
+				b = UI.button("MAXED", 24)
+				b.disabled = true
+			else:
+				var cost: int = Game.UPG_COST[l]
+				b = UI.button("UPGRADE  %d ●" % cost, 24)
+				b.disabled = Game.profile.coins < cost
+				b.pressed.connect(func():
+					if Game.buy_upgrade(k):
+						Sfx.play("pickup")
+						_garage())
+			b.custom_minimum_size = Vector2(250, 0)
+			h.add_child(b)
+			v.add_child(h)
+			if first == null and not b.disabled:
+				first = b
+		v.add_child(UI.label("DRIVERS", 26, Color(1, 0.55, 0.12), true, 4))
+		var dr := HBoxContainer.new()
+		dr.add_theme_constant_override("separation", 10)
+		v.add_child(dr)
+		for k in Game.DRIVER_PRICE:
+			var owned := Game.owns(k)
+			var price: int = Game.DRIVER_PRICE[k]
+			var b := UI.button(Data.DRIVERS[k].car + ("\nOWNED" if owned else "\n%d ●" % price), 20)
+			b.custom_minimum_size = Vector2(184, 64)
+			b.disabled = owned or Game.profile.coins < price
 			b.pressed.connect(func():
-				if Game.buy_upgrade(k):
-					Sfx.play("pickup")
+				if Game.buy_driver(k):
+					Sfx.play("select")
 					_garage())
-		b.custom_minimum_size = Vector2(280, 0)
-		h.add_child(b)
-		v.add_child(h)
-		if first == null and not b.disabled:
-			first = b
-	# paint for the car on the turntable
-	var pk: String = Data.DRIVER_KEYS[sel_idx]
-	var ph := HBoxContainer.new()
-	ph.add_theme_constant_override("separation", 10)
-	ph.add_child(UI.label("PAINT: " + Data.DRIVERS[pk].car, 26, Color(1, 0.55, 0.12), true, 4))
-	var prev := UI.button("◀", 22)
-	prev.pressed.connect(func(): sel_idx = (sel_idx - 1 + Data.DRIVER_KEYS.size()) % Data.DRIVER_KEYS.size(); Sfx.play("click"); _garage())
-	prev.custom_minimum_size = Vector2(70, 0)
-	prev.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	ph.add_child(prev)
-	var nxt := UI.button("▶", 22)
-	nxt.pressed.connect(func(): sel_idx = (sel_idx + 1) % Data.DRIVER_KEYS.size(); Sfx.play("click"); _garage())
-	nxt.custom_minimum_size = Vector2(70, 0)
-	nxt.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	ph.add_child(nxt)
-	v.add_child(ph)
-	var pr := HBoxContainer.new()
-	pr.add_theme_constant_override("separation", 8)
-	v.add_child(pr)
-	var cur := Game.paint_of(pk)
-	for pn in Game.PAINTS:
-		var ok := Game.paint_unlocked(pk, pn)
-		var pb := UI.button(pn if ok else pn + "\nLOCKED", 17)
-		pb.custom_minimum_size = Vector2(118, 50)
-		var pc = Game.PAINTS[pn].color
-		var sw: Color = pc if pc != null else Data.DRIVERS[pk].color
-		pb.add_theme_stylebox_override("normal", UI.panel_style(Color(sw.r, sw.g, sw.b, 0.85), Color(1, 0.85, 0.3) if pn == cur else Color(0.3, 0.3, 0.3), 4 if pn == cur else 1))
-		pb.add_theme_color_override("font_color", Color.BLACK if sw.get_luminance() > 0.5 else Color.WHITE)
-		pb.disabled = not ok
-		pb.pressed.connect(func():
-			Game.set_paint(pk, pn)
-			Sfx.play("select")
-			showroom.refresh()
-			_garage())
-		pr.add_child(pb)
-	var locked: Array = Game.PAINTS.keys().filter(func(q): return not Game.paint_unlocked(pk, q))
-	if not locked.is_empty():
-		var notes := []
-		for q in locked:
-			notes.append("%s: %s" % [q, Game.PAINTS[q].how])
-		v.add_child(UI.label("Locked  ·  " + "   ·   ".join(notes), 15, Color(0.7, 0.7, 0.7)))
-	v.add_child(UI.label("DRIVERS", 26, Color(1, 0.55, 0.12), true, 4))
-	var dr := HBoxContainer.new()
-	dr.add_theme_constant_override("separation", 10)
-	v.add_child(dr)
-	for k in Game.DRIVER_PRICE:
-		var owned := Game.owns(k)
-		var price: int = Game.DRIVER_PRICE[k]
-		var b := UI.button(Data.DRIVERS[k].car + ("\nOWNED" if owned else "\n%d ●" % price), 20)
-		b.custom_minimum_size = Vector2(200, 70)
-		b.disabled = owned or Game.profile.coins < price
-		b.pressed.connect(func():
-			if Game.buy_driver(k):
+			dr.add_child(b)
+	elif garage_tab == "paint":
+		# paint for the car on the turntable
+		var pk: String = Data.DRIVER_KEYS[sel_idx]
+		var ph := HBoxContainer.new()
+		ph.add_theme_constant_override("separation", 10)
+		ph.add_child(UI.label("PAINT: " + Data.DRIVERS[pk].car, 26, Color(1, 0.55, 0.12), true, 4))
+		var prev := UI.button("◀", 22)
+		prev.pressed.connect(func(): sel_idx = (sel_idx - 1 + Data.DRIVER_KEYS.size()) % Data.DRIVER_KEYS.size(); Sfx.play("click"); _garage())
+		prev.custom_minimum_size = Vector2(70, 0)
+		prev.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		ph.add_child(prev)
+		var nxt := UI.button("▶", 22)
+		nxt.pressed.connect(func(): sel_idx = (sel_idx + 1) % Data.DRIVER_KEYS.size(); Sfx.play("click"); _garage())
+		nxt.custom_minimum_size = Vector2(70, 0)
+		nxt.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		ph.add_child(nxt)
+		v.add_child(ph)
+		var pr := GridContainer.new()
+		pr.columns = 4
+		pr.add_theme_constant_override("h_separation", 8)
+		pr.add_theme_constant_override("v_separation", 8)
+		v.add_child(pr)
+		var cur := Game.paint_of(pk)
+		for pn in Game.PAINTS:
+			var ok := Game.paint_unlocked(pk, pn)
+			var pb := UI.button(pn if ok else pn + "\nLOCKED", 17)
+			pb.custom_minimum_size = Vector2(184, 46)
+			var pc = Game.PAINTS[pn].color
+			var sw: Color = pc if pc != null else Data.DRIVERS[pk].color
+			pb.add_theme_stylebox_override("normal", UI.panel_style(Color(sw.r, sw.g, sw.b, 0.85), Color(1, 0.85, 0.3) if pn == cur else Color(0.3, 0.3, 0.3), 4 if pn == cur else 1))
+			pb.add_theme_color_override("font_color", Color.BLACK if sw.get_luminance() > 0.5 else Color.WHITE)
+			pb.disabled = not ok
+			pb.pressed.connect(func():
+				Game.set_paint(pk, pn)
 				Sfx.play("select")
+				showroom.refresh()
 				_garage())
-		dr.add_child(b)
+			pr.add_child(pb)
+		var locked: Array = Game.PAINTS.keys().filter(func(q): return not Game.paint_unlocked(pk, q))
+		if not locked.is_empty():
+			var notes := []
+			for q in locked:
+				notes.append("%s: %s" % [q, Game.PAINTS[q].how])
+			var ln := UI.label("Locked  ·  " + "   ·   ".join(notes), 15, Color(0.7, 0.7, 0.7))
+			ln.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			ln.custom_minimum_size = Vector2(760, 0)
+			v.add_child(ln)
+	else:
+		var eq := Game.equipped_perk()
+		var pi := UI.label("One perk rides with you in Tournament, Missions and Battle. Each costs %d ● once; Endless Mayhem drafts its own." % Game.PERK_PRICE, 18, Color(0.75, 0.75, 0.75))
+		pi.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		pi.custom_minimum_size = Vector2(760, 0)
+		v.add_child(pi)
+		var pg := GridContainer.new()
+		pg.columns = 2
+		pg.add_theme_constant_override("h_separation", 10)
+		pg.add_theme_constant_override("v_separation", 8)
+		v.add_child(pg)
+		for pk in Data.PERKS:
+			var owned: bool = Game.owns_perk(pk)
+			var on: bool = pk == eq
+			var pb := UI.button(Data.PERKS[pk].name + ("  ✔ EQUIPPED" if on else ("   EQUIP" if owned else "   %d ●" % Game.PERK_PRICE)), 18)
+			pb.custom_minimum_size = Vector2(375, 44)
+			pb.tooltip_text = Data.PERKS[pk].desc
+			pb.disabled = not owned and Game.profile.coins < Game.PERK_PRICE
+			pb.pressed.connect(func():
+				if owned:
+					Game.equip_perk("" if on else pk)
+					Sfx.play("select")
+				elif Game.buy_perk(pk):
+					Sfx.play("pickup")
+				_garage())
+			pg.add_child(pb)
+			if first == null and not pb.disabled:
+				first = pb
+		var desc := UI.label((Data.PERKS[eq].name + ": " + Data.PERKS[eq].desc) if eq != "" else "No perk equipped. Tap an owned perk to equip it, tap it again to take it off.", 17, Color(1.0, 0.75, 0.35))
+		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		desc.custom_minimum_size = Vector2(760, 0)
+		v.add_child(desc)
 	var back := _back_button(_title)
 	v.add_child(back)
 	(first if first else back).grab_focus()
@@ -738,7 +801,7 @@ func _select(mode: String) -> void:
 	var confirm: Button
 	for i in Data.DRIVER_KEYS.size():
 		var k: String = Data.DRIVER_KEYS[i]
-		var b := UI.button(Data.DRIVERS[k].car + ("" if Game.owns(k) else "  🔒"), 22)
+		var b := UI.button(Data.DRIVERS[k].car + ("" if Game.owns(k) else "  ■"), 22)
 		b.custom_minimum_size = Vector2(185, 56)
 		if not Game.owns(k):
 			b.modulate = Color(0.7, 0.7, 0.7)

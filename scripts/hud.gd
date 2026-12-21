@@ -35,6 +35,7 @@ var vignette: ColorRect
 var reticle: Control
 var pause_box: Control
 var status_lbl: Label
+var perks_lbl: Label
 var combo_lbl: Label
 var lives_lbl: Label
 var score_lbl: Label
@@ -175,6 +176,10 @@ func _status_panel() -> void:
 	v.add_child(lives_lbl)
 	status_lbl = UI.label("", 18, Color(0.6, 0.9, 1.0), true)
 	v.add_child(status_lbl)
+	perks_lbl = UI.label("", 14, Color(1.0, 0.75, 0.35), false)
+	perks_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	perks_lbl.custom_minimum_size = Vector2(360, 0)
+	v.add_child(perks_lbl)
 
 ## Special meter, just above the weapon bar: name, key, charges and a recharge bar.
 func _special_meter() -> void:
@@ -546,7 +551,7 @@ func show_draft(next_wave: int, cards: Array, cb: Callable) -> void:
 func _draft_key(e: InputEvent) -> bool:
 	if draft_box == null or not (e is InputEventKey) or not e.pressed or e.echo:
 		return false
-	var k: int = e.keycode - KEY_1
+	var k: int = (e as InputEventKey).physical_keycode - KEY_1
 	var bs: Array = draft_box.get_meta("buttons")
 	if k >= 0 and k < bs.size():
 		get_viewport().set_input_as_handled()
@@ -600,6 +605,15 @@ func tick(dt: float) -> void:
 	if p.shield > 0.0:
 		st.append("SHIELD")
 	status_lbl.text = "  ".join(st)
+	# active perks and Endless upgrade levels
+	var pl := []
+	for pk in p.perks:
+		pl.append(Data.PERKS[pk].name)
+	for uk in p.upgrades:
+		pl.append("%s ×%d" % [MatchScene.E_UPGRADES[uk].name, p.upgrades[uk]])
+	var ptxt := " · ".join(pl)
+	if perks_lbl.text != ptxt:
+		perks_lbl.text = ptxt
 	var w := p.sel
 	if w == "mg":
 		wname.text = "MACHINE GUN  "

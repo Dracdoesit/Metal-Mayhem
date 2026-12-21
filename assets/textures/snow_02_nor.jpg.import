@@ -3,21 +3,19 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://drxgfyycxt05w"
-path.s3tc="res://.godot/imported/snow_02_nor.jpg-d398b8364cbc9380b5a86a06d1f7129f.s3tc.ctex"
-path.etc2="res://.godot/imported/snow_02_nor.jpg-d398b8364cbc9380b5a86a06d1f7129f.etc2.ctex"
+path="res://.godot/imported/snow_02_nor.jpg-d398b8364cbc9380b5a86a06d1f7129f.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/textures/snow_02_nor.jpg"
-dest_files=["res://.godot/imported/snow_02_nor.jpg-d398b8364cbc9380b5a86a06d1f7129f.s3tc.ctex", "res://.godot/imported/snow_02_nor.jpg-d398b8364cbc9380b5a86a06d1f7129f.etc2.ctex"]
+dest_files=["res://.godot/imported/snow_02_nor.jpg-d398b8364cbc9380b5a86a06d1f7129f.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=4
 compress/high_quality=false
 compress/high_quality_mode=0
 compress/lossy_quality=0.7
