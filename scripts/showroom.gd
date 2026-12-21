@@ -147,6 +147,12 @@ func _ready() -> void:
 	add_child(cam)
 	cam.current = true
 
+## Rebuild the car on the turntable (after a paint change).
+func refresh() -> void:
+	var k := _key
+	_key = ""
+	show_car(k)
+
 func show_car(key: String) -> void:
 	if key == _key:
 		return
@@ -154,7 +160,7 @@ func show_car(key: String) -> void:
 	if car_node:
 		car_node.queue_free()
 	var d := Data.car_def(key)
-	var b := CarModels.build(d.style, d)
+	var b := CarModels.build(d.style, Game.painted_def(key) if Data.DRIVERS.has(key) else d)
 	car_node = b.root
 	turntable.add_child(car_node)
 	for w in b.wheels:

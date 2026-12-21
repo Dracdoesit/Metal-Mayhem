@@ -117,7 +117,7 @@ func setup(k: String, player: bool, hp_mul := 1.0) -> void:
 	linear_damp = 0.05
 	can_sleep = false
 	add_to_group("cars")
-	build = CarModels.build(def.style, def)
+	build = CarModels.build(def.style, Game.painted_def(key) if is_player and Data.DRIVERS.has(key) else def)
 	body_node = build.root
 	add_child(body_node)
 	# collision shape fitted to the visual body

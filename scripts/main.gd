@@ -503,6 +503,47 @@ func _garage() -> void:
 		v.add_child(h)
 		if first == null and not b.disabled:
 			first = b
+	# paint for the car on the turntable
+	var pk: String = Data.DRIVER_KEYS[sel_idx]
+	var ph := HBoxContainer.new()
+	ph.add_theme_constant_override("separation", 10)
+	ph.add_child(UI.label("PAINT: " + Data.DRIVERS[pk].car, 26, Color(1, 0.55, 0.12), true, 4))
+	var prev := UI.button("◀", 22)
+	prev.pressed.connect(func(): sel_idx = (sel_idx - 1 + Data.DRIVER_KEYS.size()) % Data.DRIVER_KEYS.size(); Sfx.play("click"); _garage())
+	prev.custom_minimum_size = Vector2(70, 0)
+	prev.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	ph.add_child(prev)
+	var nxt := UI.button("▶", 22)
+	nxt.pressed.connect(func(): sel_idx = (sel_idx + 1) % Data.DRIVER_KEYS.size(); Sfx.play("click"); _garage())
+	nxt.custom_minimum_size = Vector2(70, 0)
+	nxt.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	ph.add_child(nxt)
+	v.add_child(ph)
+	var pr := HBoxContainer.new()
+	pr.add_theme_constant_override("separation", 8)
+	v.add_child(pr)
+	var cur := Game.paint_of(pk)
+	for pn in Game.PAINTS:
+		var ok := Game.paint_unlocked(pk, pn)
+		var pb := UI.button(pn if ok else pn + "\nLOCKED", 17)
+		pb.custom_minimum_size = Vector2(118, 50)
+		var pc = Game.PAINTS[pn].color
+		var sw: Color = pc if pc != null else Data.DRIVERS[pk].color
+		pb.add_theme_stylebox_override("normal", UI.panel_style(Color(sw.r, sw.g, sw.b, 0.85), Color(1, 0.85, 0.3) if pn == cur else Color(0.3, 0.3, 0.3), 4 if pn == cur else 1))
+		pb.add_theme_color_override("font_color", Color.BLACK if sw.get_luminance() > 0.5 else Color.WHITE)
+		pb.disabled = not ok
+		pb.pressed.connect(func():
+			Game.set_paint(pk, pn)
+			Sfx.play("select")
+			showroom.refresh()
+			_garage())
+		pr.add_child(pb)
+	var locked: Array = Game.PAINTS.keys().filter(func(q): return not Game.paint_unlocked(pk, q))
+	if not locked.is_empty():
+		var notes := []
+		for q in locked:
+			notes.append("%s: %s" % [q, Game.PAINTS[q].how])
+		v.add_child(UI.label("Locked  ·  " + "   ·   ".join(notes), 15, Color(0.7, 0.7, 0.7)))
 	v.add_child(UI.label("DRIVERS", 26, Color(1, 0.55, 0.12), true, 4))
 	var dr := HBoxContainer.new()
 	dr.add_theme_constant_override("separation", 10)
