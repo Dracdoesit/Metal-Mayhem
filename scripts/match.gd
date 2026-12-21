@@ -513,7 +513,12 @@ func _fire_mg(c: Car) -> void:
 	var from := c.muzzle(c.mg_side)
 	var dir := c.forward()
 	# the player's gun locks on a little more generously than the bots'
-	var tgt := forward_target(c, float(Game.AIM_CONE.get(Game.settings.get("aim_assist", "normal"), 0.3)) if c.is_player else 0.22, 130.0 if c.is_player else 110.0)
+	var tgt: Car = null
+	if not c.is_player:
+		tgt = forward_target(c, 0.22, 110.0)
+	elif Game.settings.get("aim_assist", "normal") != "off":
+		# aim assist Off: the gun fires straight down the barrel, no lock at all
+		tgt = forward_target(c, float(Game.AIM_CONE.get(Game.settings.get("aim_assist", "normal"), 0.3)), 130.0)
 	if tgt:
 		var aim := (tgt.center() + tgt.linear_velocity * (from.distance_to(tgt.center()) / 260.0) - from).normalized()
 		if c.ai:

@@ -446,7 +446,7 @@ func _physics_process(dt: float) -> void:
 		steer_in = 0.0
 	var hd: Dictionary = Game.handling() if is_player else Game.HANDLING.arcade
 	if is_player:
-		steer_in = clampf(steer_in * float(Game.settings.get("steer_sens", 1.0)), -1.3, 1.3)
+		steer_in = clampf(steer_in, -1.0, 1.0) * clampf(float(Game.settings.get("steer_sens", 1.0)), 0.6, 1.5)
 	if stun > 0.0:
 		steer_in += sin(Time.get_ticks_msec() * 0.02) * 0.6
 	# turbo
@@ -525,6 +525,11 @@ func _physics_process(dt: float) -> void:
 			# help the car rotate into the slide
 			apply_torque(up * steer_in * mass * hd.drift * clampf(absf(sf) / 12.0, 0.0, 1.0))
 			apply_central_force(-right * lat * mass * hd.slide)
+			# beginner: cap how fast a slide can rotate the car, so it can't spin round
+			var ycap: float = hd.get("max_yaw", 99.0)
+			var yr := angular_velocity.dot(up)
+			if absf(yr) > ycap:
+				angular_velocity -= up * signf(yr) * (absf(yr) - ycap)
 			# keep the slide moving: throttle pushes along the direction of travel
 			if throttle > 0.0 and vel.length() > 6.0:
 				apply_central_force(vel.normalized() * throttle * mass * 5.0)
