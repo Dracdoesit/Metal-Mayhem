@@ -1350,6 +1350,9 @@ func combo(c: Car, id: String, ai_cost := true) -> void:
 func _car_env(c: Car, dt: float) -> void:
 	var p := c.global_position
 	var z := arena.in_zone(p) if p.y < 3.0 else ""
+	# deep water only below the waterline: piers and anything raised over it stay dry
+	if z == "water" and p.y > 1.1:
+		z = ""
 	c.zone_t = z
 	if z != "water":
 		c.water_t = 0.0

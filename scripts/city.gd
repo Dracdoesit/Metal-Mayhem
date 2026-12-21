@@ -269,7 +269,7 @@ func _windows(c: Vector3, w: float, d: float, h: float) -> void:
 # ---------------------------------------------------------------- blocks
 
 func _block_ground(b: Dictionary) -> void:
-	var mat := _mat("grass") if b.type in ["park", "open"] else _mat("sidewalk")
+	var mat := _mat("grass") if b.type == "park" or (b.type == "open" and _layout() in ["snowfield", "desert"]) else _mat("sidewalk")
 	_deco(MK.box(Vector3(b.hx * 2.0, 0.08, b.hz * 2.0)), mat, b.c + Vector3(0, 0.0, 0))
 	# kerb edge line so blocks read from the street
 	_deco(MK.box(Vector3(b.hx * 2.0 + 0.4, 0.1, 0.4)), _mat("paint"), b.c + Vector3(0, 0.01, b.hz))
@@ -869,9 +869,17 @@ func _layout_assign(grid: Array) -> void:
 				if (b.i == ci - 1 or b.i == ci) and (b.j == cj - 1 or b.j == cj):
 					b.type = "factory"
 		"pyramid":
+			# an open marble court around the pyramid, ringed by tiered stands
 			for b in grid:
 				if b.type == "plaza":
 					b.type = "pyramid"
+				elif b.type in ["tower", "rooftop", "hall", "park"]:
+					b.type = "open"
+		"river":
+			# a slag yard: low sheds, open ground with molten pools
+			for b in grid:
+				if b.type in ["tower", "rooftop", "park"]:
+					b.type = "open" if rng.randf() < 0.6 else "hall"
 	for b in grid:
 		if b.has("pair") and (b.type != "rooftop" or b.pair.type != "rooftop"):
 			b.erase("pair")
@@ -884,11 +892,24 @@ func _layout_features(grid: Array) -> void:
 		"desert": _desert(grid)
 		"elevated": _ring_road()
 		"factory": _factory(grid)
-		"river": _river()
+		"river":
+			_river()
+			for b in grid:
+				if b.type == "open":
+					A._zone({"t": "lava", "x": b.c.x + rng.randf_range(-6, 6), "z": b.c.z + rng.randf_range(-6, 6), "r": rng.randf_range(4.5, 7.0)})
+					for k in 3:
+						A._prop(["scrap", "barrel", "tank"][k], b.c + Vector3(rng.randf_range(-b.hx, b.hx) * 0.7, 0, rng.randf_range(-b.hz, b.hz) * 0.7))
 		"pyramid":
 			for b in grid:
 				if b.type == "pyramid":
 					_pyramid(b)
+				elif b.type == "open":
+					# obelisks for cover at the court's corners
+					for sx in [-1, 1]:
+						for sz in [-1, 1]:
+							var op: Vector3 = b.c + Vector3(sx * b.hx * 0.55, 0, sz * b.hz * 0.55)
+							_box(Vector3(2.4, 9.0, 2.4), op, _mat("sidewalk"))
+							_deco(MK.box(Vector3(2.8, 0.5, 2.8)), MK.glow(Color(1.0, 0.8, 0.3), 3.0), op + Vector3(0, 9.0, 0))
 
 ## A raised deck from y0 to y0+h with ramps (length m) on the given sides (0 +z, 1 -z, 2 +x, 3 -x).
 func _tier(c: Vector3, hw: float, hd: float, y0: float, h: float, m: float, mat: Material, sides := [0, 1, 2, 3], ramp_w := 14.0) -> void:
@@ -906,6 +927,11 @@ func _hump(p: Vector3, a: float, w := 10.0, l := 9.0, h := 1.8) -> void:
 	var d := Vector3(0, 0, l / 2.0).rotated(Vector3.UP, a)
 	_ramp(p - d, w, l, h, a)
 	_ramp(p + d, w, l, h, a + PI)
+
+func _slag_mat() -> Material:
+	if not _mats.has("slag"):
+		_mats["slag"] = MK.surf(Color(0.13, 0.1, 0.09), {"roughness": 0.9, "cracks": 1.0, "grime": 0.6, "variation": 0.6, "world": true, "tex_scale": 0.08, "emission": Color(1.0, 0.32, 0.05), "emission_energy": 0.35})
+	return _mats["slag"]
 
 func _rock_mat() -> Material:
 	if not _mats.has("rock"):
@@ -988,6 +1014,27 @@ func _carve(grid: Array) -> void:
 				var h := rng.randf_range(16.0, 26.0)
 				_box(Vector3(hx * 2.0, h, hz * 2.0), c, _rock_mat())
 				_record(c, hx, hz, h, "rock")
+			"river":
+				# the smelter's slag walls glow from the cracks
+				var h := rng.randf_range(12.0, 20.0)
+				_box(Vector3(hx * 2.0, h, hz * 2.0), c, _slag_mat())
+				_record(c, hx, hz, h, "rock")
+			"pyramid":
+				# tiered stands stepping up away from the court
+				var stone := _mat("sidewalk")
+				for t in 3:
+					_box(Vector3(hx * 2.0 - t * 8.0, 5.0 + t * 5.0, hz * 2.0 - t * 8.0), c, stone)
+				_deco(MK.box(Vector3(hx * 2.0 - 15.0, 0.4, hz * 2.0 - 15.0)), MK.glow(Color(0.7, 0.4, 1.0), 2.0), c + Vector3(0, 15.1, 0))
+				_record(c, hx, hz, 15.0, "stands")
+			"factory":
+				# corrugated sheds with chimneys
+				var h := rng.randf_range(16.0, 24.0)
+				_box(Vector3(hx * 2.0, h, hz * 2.0), c, _mat("facade", _palette().darkened(0.45)))
+				for k in rng.randi_range(1, 3):
+					var cp := c + Vector3(rng.randf_range(-hx, hx) * 0.6, h, rng.randf_range(-hz, hz) * 0.6)
+					_deco(MK.cyl(2.2, 2.8, 26.0, 16), _mat("metal"), cp + Vector3(0, 13.0, 0), Vector3.ZERO, true)
+					_deco(MK.cyl(2.3, 2.3, 1.2, 16), MK.glow(Color(1.0, 0.45, 0.1), 2.5), cp + Vector3(0, 25.0, 0))
+				_record(c, hx, hz, h, "mass")
 			_:
 				var h := rng.randf_range(22.0, 40.0)
 				_box(Vector3(hx * 2.0, h, hz * 2.0), c, _mat("facade", _palette().darkened(0.3)))
