@@ -579,6 +579,11 @@ func _prop(k: String, pos: Vector3) -> Prop:
 # ---------------------------------------------------------------- pickups
 
 func _pad(pos: Vector3, type: String) -> void:
+	if type == "turbo":
+		# turbo pickups were removed (turbo refills from driving and drifting); the spot
+		# holds a weapon instead, picked from the position so every match lays out the same
+		var alt := ["homing", "fire", "napalm", "ricochet", "health"]
+		type = alt[absi(int(pos.x * 7.0 + pos.z * 13.0)) % alt.size()]
 	var n := Node3D.new()
 	n.position = pos
 	add_child(n)
