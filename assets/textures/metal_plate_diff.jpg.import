@@ -3,21 +3,19 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://buyc6osthr75x"
-path.s3tc="res://.godot/imported/metal_plate_diff.jpg-cdecc900e4dd42c4ccf48c62596a760d.s3tc.ctex"
-path.etc2="res://.godot/imported/metal_plate_diff.jpg-cdecc900e4dd42c4ccf48c62596a760d.etc2.ctex"
+path="res://.godot/imported/metal_plate_diff.jpg-cdecc900e4dd42c4ccf48c62596a760d.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/textures/metal_plate_diff.jpg"
-dest_files=["res://.godot/imported/metal_plate_diff.jpg-cdecc900e4dd42c4ccf48c62596a760d.s3tc.ctex", "res://.godot/imported/metal_plate_diff.jpg-cdecc900e4dd42c4ccf48c62596a760d.etc2.ctex"]
+dest_files=["res://.godot/imported/metal_plate_diff.jpg-cdecc900e4dd42c4ccf48c62596a760d.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=4
 compress/high_quality=false
 compress/high_quality_mode=0
 compress/lossy_quality=0.7

@@ -26,9 +26,13 @@ func _ready() -> void:
 	if not Game.settings.get("gfx_picked", false):
 		var gpu := RenderingServer.get_video_adapter_name()
 		var base_apple := gpu.begins_with("Apple M") and not (gpu.contains("Pro") or gpu.contains("Max") or gpu.contains("Ultra"))
-		Game.settings.gfx = "low" if base_apple else "medium"
+		Game.settings.gfx = "low" if base_apple or OS.has_feature("web") else "medium"
 		Game.settings.gfx_picked = true
 		print("GFX auto-picked ", Game.settings.gfx, " for ", gpu)
+	# browsers that saved Medium before v32: move them to Low once (phones struggled at Medium)
+	if OS.has_feature("web") and not Game.settings.get("web_gfx_v32", false):
+		Game.settings.gfx = "low"
+		Game.settings.web_gfx_v32 = true
 	if args.has("gfx"):
 		Game.settings.gfx = args.gfx
 	if args.has("fixed-resolution"):
@@ -103,6 +107,9 @@ func apply_render_scale() -> void:
 	win.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
 	var win_h := float(DisplayServer.window_get_size().y)
 	var target: float = float(Game.GFX_TARGET.get(Game.settings.gfx, 1080))
+	# phones in a browser: a small screen held close, so 540p looks fine and saves the GPU
+	if Game.settings.gfx == "low" and OS.has_feature("web") and TouchControls.wanted():
+		target = 540.0
 	# Godot allows at most 2x supersampling
 	var sc := clampf(target / maxf(win_h, 1.0), 0.25, 2.0)
 	if absf(sc - 1.0) < 0.04:
@@ -372,6 +379,12 @@ func _title() -> void:
 	var b4 := UI.button("CONTROLS", 28)
 	b4.pressed.connect(func(): Sfx.play("select"); _controls())
 	v.add_child(b4)
+	var bf := UI.button("SEND FEEDBACK", 22)
+	bf.pressed.connect(func():
+		Sfx.play("select")
+		Game.open_feedback("main menu")
+		_popup("THANKS!", "Feedback opens on GitHub in a new tab.\nIf nothing opened, go to\n" + Game.FEEDBACK_HOME))
+	v.add_child(bf)
 	var b5 := UI.button("QUIT", 28)
 	b5.pressed.connect(func(): get_tree().quit())
 	# a browser tab can't be quit from inside the game

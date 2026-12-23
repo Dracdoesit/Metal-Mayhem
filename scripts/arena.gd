@@ -284,6 +284,10 @@ func _environment() -> void:
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_max_distance = 150.0
+	if OS.has_feature("web") and Game.settings.gfx == "low":
+		# browsers: one shadow split over a shorter range
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+		sun.directional_shadow_max_distance = 80.0
 	sun.shadow_blur = 1.5
 	sun.shadow_bias = 0.04
 	sun.light_volumetric_fog_energy = 0.6
@@ -317,7 +321,7 @@ func _apply_quality() -> void:
 	env.volumetric_fog_sky_affect = 0.0
 	env.volumetric_fog_ambient_inject = 0.1
 	env.sdfgi_enabled = false
-	RenderingServer.directional_shadow_atlas_set_size(4096 if Game.hq() else 2048, true)
+	RenderingServer.directional_shadow_atlas_set_size(4096 if Game.hq() else (1024 if OS.has_feature("web") and q == "low" else 2048), true)
 	# test hook: MM_OFF=ssr,ssao,fog,glow,shadow turns single effects off to measure their cost
 	var off := OS.get_environment("MM_OFF").split(",")
 	if "ssr" in off: env.ssr_enabled = false

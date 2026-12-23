@@ -3,21 +3,19 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cages6dryyub0"
-path.s3tc="res://.godot/imported/beige_wall_001_diff.jpg-f38e4f9b13e92b141e1c5a42e4063833.s3tc.ctex"
-path.etc2="res://.godot/imported/beige_wall_001_diff.jpg-f38e4f9b13e92b141e1c5a42e4063833.etc2.ctex"
+path="res://.godot/imported/beige_wall_001_diff.jpg-f38e4f9b13e92b141e1c5a42e4063833.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/textures/beige_wall_001_diff.jpg"
-dest_files=["res://.godot/imported/beige_wall_001_diff.jpg-f38e4f9b13e92b141e1c5a42e4063833.s3tc.ctex", "res://.godot/imported/beige_wall_001_diff.jpg-f38e4f9b13e92b141e1c5a42e4063833.etc2.ctex"]
+dest_files=["res://.godot/imported/beige_wall_001_diff.jpg-f38e4f9b13e92b141e1c5a42e4063833.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=4
 compress/high_quality=false
 compress/high_quality_mode=0
 compress/lossy_quality=0.7
