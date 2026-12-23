@@ -27,6 +27,21 @@ const GFX_TARGET := {"low": 720, "medium": 1080, "high": 1440, "ultra": 2160}
 const GFX_ORDER := ["low", "medium", "high", "ultra"]
 
 ## High and Ultra turn on the costly effects (volumetric fog, spot shadows, big shadow maps).
+const BUILD := "v32"
+const FEEDBACK_HOME := "github.com/Dracdoesit/Metal-Mayhem/issues"
+
+## Opens a new GitHub issue for playtest feedback, pre-filled with the build, device type and
+## what was being played. Nothing personal goes in: no names, no save data.
+func open_feedback(where: String) -> void:
+	var plat := "Mac"
+	if OS.has_feature("web"):
+		plat = "Browser on " + ("Android" if OS.has_feature("web_android") else "iPhone/iPad" if OS.has_feature("web_ios") else "computer")
+	var touch := "touch (%s layout)" % settings.get("touch_layout", "simple") if TouchControls.wanted() else "keyboard/mouse"
+	var body := "**What happened, or what would make it better?**\n\n\n**How did the controls feel?**\n\n\n---\nBuild %s · %s · %s · graphics %s · %d fps\nWhere: %s · car %s\n" % [
+		BUILD, plat, touch, str(settings.get("gfx", "medium")), Engine.get_frames_per_second(), where, driver]
+	var url := "https://%s/new?title=%s&body=%s" % [FEEDBACK_HOME, ("Playtest feedback (" + BUILD + ")").uri_encode(), body.uri_encode()]
+	OS.shell_open(url)
+
 func hq() -> bool:
 	return settings.get("gfx", "medium") in ["high", "ultra"]
 var unlocked_endings: Array = []

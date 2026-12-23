@@ -3,21 +3,19 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://d3aah17mf6dou"
-path.s3tc="res://.godot/imported/rectangular_facade_tiles_diff.jpg-14cc67395d2c7e73f31e91dd3b25eeae.s3tc.ctex"
-path.etc2="res://.godot/imported/rectangular_facade_tiles_diff.jpg-14cc67395d2c7e73f31e91dd3b25eeae.etc2.ctex"
+path="res://.godot/imported/rectangular_facade_tiles_diff.jpg-14cc67395d2c7e73f31e91dd3b25eeae.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/textures/rectangular_facade_tiles_diff.jpg"
-dest_files=["res://.godot/imported/rectangular_facade_tiles_diff.jpg-14cc67395d2c7e73f31e91dd3b25eeae.s3tc.ctex", "res://.godot/imported/rectangular_facade_tiles_diff.jpg-14cc67395d2c7e73f31e91dd3b25eeae.etc2.ctex"]
+dest_files=["res://.godot/imported/rectangular_facade_tiles_diff.jpg-14cc67395d2c7e73f31e91dd3b25eeae.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=4
 compress/high_quality=false
 compress/high_quality_mode=0
 compress/lossy_quality=0.7

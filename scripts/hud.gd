@@ -500,8 +500,17 @@ func _pause_menu() -> void:
 	var b3 := UI.button("QUIT TO MENU")
 	b3.pressed.connect(func(): quit.emit())
 	v.add_child(b3)
-	var help := UI.label(Controls.text(), 16, Color(0.8, 0.8, 0.8))
-	v.add_child(help)
+	var bf := UI.button("SEND FEEDBACK", 22)
+	var fb_note := UI.label("", 16, Color(0.8, 0.8, 0.8))
+	bf.pressed.connect(func():
+		Game.open_feedback("%s match, %s" % [Game.mode, Game.battle_level if Game.mode == "battle" else "stage %d" % (Game.stage + 1)])
+		fb_note.text = "Opens on GitHub in a new tab. If not: " + Game.FEEDBACK_HOME)
+	v.add_child(bf)
+	v.add_child(fb_note)
+	# keyboard help means nothing on a phone
+	if not _touch:
+		var help := UI.label(Controls.text(), 16, Color(0.8, 0.8, 0.8))
+		v.add_child(help)
 
 ## Endless Mayhem perk draft: the match is paused; picking a card resumes it.
 var draft_box: Control

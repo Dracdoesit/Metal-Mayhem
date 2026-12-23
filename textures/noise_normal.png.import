@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/noise_normal.png-10229b02d50aacdd954b74b34e15
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/high_quality_mode=0
 compress/lossy_quality=0.7
