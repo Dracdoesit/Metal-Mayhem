@@ -141,6 +141,7 @@ func internal_size() -> Vector2i:
 var _dyn_avg := 10.0
 var _dyn_t := 0.0
 var _dyn_max := 1.0
+var _slow_at_floor := 0.0
 
 ## Drop the 3D resolution a little while the frame rate sags (big fights, lots of fire)
 ## and bring it back once things calm down, so the game holds 60 fps.
@@ -158,9 +159,18 @@ func _dynamic_resolution(dt: float) -> void:
 		return
 	_dyn_t = 0.25
 	var sc := vp.scaling_3d_scale
+	# phones in a browser may drop to 360p; everything else never goes below 540p
+	var phone := OS.has_feature("web") and TouchControls.wanted()
+	var floor_sc := minf(_dyn_max, (360.0 if phone else 540.0) / maxf(float(DisplayServer.window_get_size().y), 1.0))
+	if phone and _dyn_avg > 24.0 and sc <= floor_sc + 0.01:
+		# still under ~40 fps at the lowest resolution: drop the sun's shadows, once per match
+		_slow_at_floor += 0.25
+		if _slow_at_floor > 4.0 and match_node.arena.sun.shadow_enabled:
+			match_node.arena.sun.shadow_enabled = false
+			print("ADAPT phone shadows off")
+	else:
+		_slow_at_floor = 0.0
 	if _dyn_avg > 15.0:
-		# never below 540p, whatever the preset
-		var floor_sc := minf(_dyn_max, 540.0 / maxf(float(DisplayServer.window_get_size().y), 1.0))
 		sc = maxf(floor_sc, sc - 0.06)
 	elif _dyn_avg < 12.5:
 		sc = minf(_dyn_max, sc + 0.03)

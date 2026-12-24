@@ -34,6 +34,20 @@ var simple := true
 var _edge_t := 0.0          # how long the stick has been held at its forward edge
 var _turbo_on := false
 
+## First-match guide (simple layout): one hint at a time, each cleared by doing it or after a
+## while, so it never holds anyone up. Shown until finished once.
+const GUIDE := [
+	{"id": "drive", "text": "Drag here to drive and steer", "max": 14.0},
+	{"id": "turbo", "text": "Push all the way up and hold for TURBO", "max": 12.0},
+	{"id": "fire", "text": "Your gun fires by itself.\nTap here to launch a missile", "max": 14.0},
+	{"id": "special", "text": "Your special power. Tap when it's charged", "max": 9.0},
+	{"id": "weapons", "text": "Tap a weapon to choose what FIRE launches", "max": 7.0},
+]
+var _guide := -1            # step index, -1 when no guide is showing
+var _guide_t := 0.0
+var _drive_t := 0.0
+var _did := {}              # guide ids the player has done
+
 var _stick_id := -1
 var _stick_origin := Vector2.ZERO
 var _stick_pos := Vector2.ZERO
@@ -97,6 +111,84 @@ func _layout() -> void:
 		b["id"] = -1
 	queue_redraw()
 
+func _guide_tick(dt: float) -> void:
+	if not simple or M == null or M.get("state") != "play":
+		return
+	if _guide == -1:
+		if Game.settings.get("touch_guide_done", false) or _guide_t < 0.0:
+			return
+		_guide = 0
+		_guide_t = 0.0
+	if _stick_id != -1:
+		_drive_t += dt
+	if _drive_t > 1.5:
+		_did["drive"] = true
+	if _turbo_on:
+		_did["turbo"] = true
+	_guide_t += dt
+	var step: Dictionary = GUIDE[_guide]
+	# a step stays at least 2 s so it can be read, and ends once done or after its time
+	if (_did.get(step.id, false) and _guide_t > 2.0) or _guide_t > float(step.max):
+		_guide += 1
+		_guide_t = 0.0
+		if _guide >= GUIDE.size():
+			_guide = -1
+			_guide_t = -1.0
+			Game.settings.touch_guide_done = true
+			Game.save()
+
+## Where the current guide step points, in this control's coordinates.
+func _guide_target() -> Array:
+	var id: String = GUIDE[_guide].id
+	match id:
+		"drive", "turbo":
+			var c := _stick_origin if _stick_id != -1 else Vector2(size.x * 0.13, size.y * 0.62)
+			if id == "turbo":
+				c += Vector2(0, -STICK_R - 18.0) if _stick_id != -1 else Vector2(0, -STICK_R * 0.8 - 16.0)
+			return [c, STICK_R * (0.45 if id == "turbo" else 1.0)]
+		"fire", "special":
+			for b in _buttons:
+				if b.action == ("fire_gun" if id == "fire" else "use_special"):
+					return [b.centre, b.r]
+		"weapons":
+			if M.hud and M.hud.wcells.has("homing"):
+				var r: Rect2 = (M.hud.wcells["homing"].cell as Control).get_global_rect()
+				return [r.get_center(), r.size.x * 0.75]
+	return [size * 0.5, 40.0]
+
+func _draw_guide() -> void:
+	if _guide == -1:
+		return
+	var tg := _guide_target()
+	var c: Vector2 = tg[0]
+	var r: float = tg[1]
+	var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 160.0)
+	var col := Color(1.0, 0.8, 0.2, 0.55 + 0.45 * pulse)
+	draw_arc(c, r + 6.0 + 6.0 * pulse, 0, TAU, 56, col, 4.0, true)
+	var font := ThemeDB.fallback_font
+	var fs := int(clampf(_u * 0.36, 16.0, 26.0))
+	var lines: PackedStringArray = String(GUIDE[_guide].text).split("\n")
+	var w := 0.0
+	for ln in lines:
+		w = maxf(w, font.get_string_size(ln, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x)
+	var h := lines.size() * (fs + 6.0)
+	# the label sits beside the target, towards the middle of the screen, kept on screen
+	# the weapon bar has the special meter just above it, so that hint sits higher
+	var pos := c + Vector2(0, -r - (_u * 1.3 if GUIDE[_guide].id == "weapons" else 22.0) - h)
+	if c.x < size.x * 0.3:
+		pos = c + Vector2(r + 24.0, -h * 0.5)
+	elif c.x > size.x * 0.7:
+		pos = c + Vector2(-r - 24.0 - w, -h * 0.5)
+	else:
+		pos.x -= w * 0.5
+	pos.x = clampf(pos.x, 8.0, size.x - w - 8.0)
+	pos.y = clampf(pos.y, 8.0, size.y - h - 8.0)
+	draw_rect(Rect2(pos - Vector2(12, 10), Vector2(w + 24, h + 14)), Color(0.05, 0.03, 0.08, 0.85))
+	draw_rect(Rect2(pos - Vector2(12, 10), Vector2(w + 24, h + 14)), Color(1.0, 0.8, 0.2, 0.9), false, 2.0)
+	for i in lines.size():
+		draw_string_outline(font, pos + Vector2(0, fs + i * (fs + 6.0)), lines[i], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0, 0, 0, 0.8))
+		draw_string(font, pos + Vector2(0, fs + i * (fs + 6.0)), lines[i], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 0.95, 0.85))
+
 func _energy_button() -> Dictionary:
 	for b in _buttons:
 		if b.action == "energy":
@@ -121,6 +213,7 @@ func _process(dt: float) -> void:
 				Input.action_press("turbo")
 			else:
 				Input.action_release("turbo")
+	_guide_tick(dt)
 	if _wheel_open and _wheel_id == -1:
 		_wheel_t -= dt
 		if _wheel_t <= 0.0:
@@ -168,6 +261,7 @@ func _touch_down(t: InputEventScreenTouch) -> void:
 	var w := _weapon_at(t.position)
 	if w >= 0:
 		_tap_action("slot_%d" % (w + 1))
+		_did["weapons"] = true
 		get_viewport().set_input_as_handled()
 		return
 	if t.position.x < size.x * 0.5 and _stick_id == -1:
@@ -235,6 +329,10 @@ func _tap_action(action: String) -> void:
 	Input.parse_input_event(up)
 
 func _press(action: String, on: bool) -> void:
+	if on and action == "fire_gun":
+		_did["fire"] = true
+	if on and action == "use_special":
+		_did["special"] = true
 	if action == "pause":
 		if on:
 			_tap_action(action)
@@ -274,6 +372,10 @@ func _player() -> Node:
 	return M.player if M and is_instance_valid(M.player) else null
 
 func _draw() -> void:
+	_draw_controls()
+	_draw_guide()
+
+func _draw_controls() -> void:
 	var p := _player()
 	for b in _buttons:
 		var on: bool = b.id != -1
