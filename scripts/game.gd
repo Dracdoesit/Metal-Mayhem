@@ -27,7 +27,7 @@ const GFX_TARGET := {"low": 720, "medium": 1080, "high": 1440, "ultra": 2160}
 const GFX_ORDER := ["low", "medium", "high", "ultra"]
 
 ## High and Ultra turn on the costly effects (volumetric fog, spot shadows, big shadow maps).
-const BUILD := "v32"
+const BUILD := "v33"
 const FEEDBACK_HOME := "github.com/Dracdoesit/Metal-Mayhem/issues"
 
 ## Opens a new GitHub issue for playtest feedback, pre-filled with the build, device type and
