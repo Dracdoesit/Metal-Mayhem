@@ -112,7 +112,7 @@ func _layout() -> void:
 	queue_redraw()
 
 func _guide_tick(dt: float) -> void:
-	if not simple or M == null or M.get("state") != "play":
+	if not simple or M == null or M.get("state") != "play" or get_tree().paused:
 		return
 	if _guide == -1:
 		if Game.settings.get("touch_guide_done", false) or _guide_t < 0.0:
@@ -157,7 +157,7 @@ func _guide_target() -> Array:
 	return [size * 0.5, 40.0]
 
 func _draw_guide() -> void:
-	if _guide == -1:
+	if _guide == -1 or get_tree().paused:
 		return
 	var tg := _guide_target()
 	var c: Vector2 = tg[0]
