@@ -27,11 +27,24 @@ const GFX_TARGET := {"low": 720, "medium": 1080, "high": 1440, "ultra": 2160}
 const GFX_ORDER := ["low", "medium", "high", "ultra"]
 
 ## High and Ultra turn on the costly effects (volumetric fog, spot shadows, big shadow maps).
-const BUILD := "v33"
+const BUILD := "v34"
 const FEEDBACK_HOME := "github.com/Dracdoesit/Metal-Mayhem/issues"
 
 ## Opens a new GitHub issue for playtest feedback, pre-filled with the build, device type and
 ## what was being played. Nothing personal goes in: no names, no save data.
+## Quit without leaving sounds mid-play: a playing stream still holds its playback when the
+## engine shuts down, which shows up as "resources still in use at exit".
+func quit_clean(code := 0) -> void:
+	for p in get_tree().root.find_children("*", "AudioStreamPlayer", true, false) \
+			+ get_tree().root.find_children("*", "AudioStreamPlayer3D", true, false) \
+			+ get_tree().root.find_children("*", "AudioStreamPlayer2D", true, false):
+		p.stop()
+		p.stream = null
+	# give the audio thread a mix or two to let go of the stopped playbacks
+	await get_tree().process_frame
+	await get_tree().process_frame
+	get_tree().quit(code)
+
 func open_feedback(where: String) -> void:
 	var plat := "Mac"
 	if OS.has_feature("web"):

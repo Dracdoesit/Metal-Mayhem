@@ -26,4 +26,4 @@ func run() -> void:
 	ok = ok and replacement.perks == car.perks and replacement.sig.max == car.sig.max
 	ok = ok and replacement.upgrades == car.upgrades and replacement.dmg_mul == car.dmg_mul
 	ok = ok and replacement.max_hp == car.max_hp and replacement.hp == car.max_hp
-	quit(0 if ok else 1)
+	root.get_node("Game").quit_clean(0 if ok else 1)

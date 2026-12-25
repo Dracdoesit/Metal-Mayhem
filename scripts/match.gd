@@ -236,6 +236,7 @@ func _spawn(k: String, is_player: bool, pos: Vector3, hp_mul: float, head = null
 	else:
 		# a bright marker over every enemy, shown only when far, so cars stand out at 100 m
 		var mk := Label3D.new()
+		mk.font = UI.title_font()
 		mk.text = "▼"
 		mk.font_size = 56
 		mk.outline_size = 10
@@ -846,7 +847,7 @@ func hit_test(kinds: Array) -> void:
 				total[key][0] += 1
 			print("HITTEST ", k, " dist=", cs[0], " ang=", cs[1], " moving=", cs[2], " ", tag, " -> ", "HIT" if hit else "MISS")
 	print("HITTEST RESULT ", total)
-	get_tree().quit()
+	Game.quit_clean()
 
 func nearest_enemy(c: Car, rng := 9999.0) -> Car:
 	var best: Car = null
@@ -1730,6 +1731,7 @@ func _set_nemesis(c) -> void:
 	n.position = Vector3(0, 7.2 if not c.is_boss else 9.5, 0)
 	c.add_child(n)
 	var l := Label3D.new()
+	l.font = UI.title_font()
 	l.text = "NEMESIS\nBOUNTY %d" % bounty
 	l.font_size = 44
 	l.outline_size = 12

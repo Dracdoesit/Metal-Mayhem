@@ -115,11 +115,12 @@ func apply_render_scale() -> void:
 	if absf(sc - 1.0) < 0.04:
 		sc = 1.0
 	vp.scaling_3d_scale = sc
-	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if sc < 1.0 else Viewport.SCALING_3D_MODE_BILINEAR
+	vp.scaling_3d_mode = _upscale_mode(sc < 1.0)
 	_dyn_max = sc
 	vp.fsr_sharpness = 0.4
 	vp.msaa_3d = Viewport.MSAA_DISABLED
-	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+	# FXAA and FSR exist only on Forward+; the web build (Compatibility) gets bilinear and no FXAA
+	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if _forward_plus() else Viewport.SCREEN_SPACE_AA_DISABLED
 	if match_node == null:
 		# menus: the showroom is a small scene, so draw it at full screen resolution
 		# with proper edge smoothing
@@ -133,6 +134,12 @@ func apply_render_scale() -> void:
 	print("RENDER preset=", Game.settings.gfx, " win=", DisplayServer.window_get_size(), " scale=%.2f internal=%s dynamic=%s" % [vp.scaling_3d_scale, str(internal_size()), str(Game.settings.dynres)])
 	if OS.has_environment("MM_BILIN"):
 		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+
+func _forward_plus() -> bool:
+	return RenderingServer.get_current_rendering_method() == "forward_plus"
+
+func _upscale_mode(downscaled: bool) -> Viewport.Scaling3DMode:
+	return Viewport.SCALING_3D_MODE_FSR if downscaled and _forward_plus() else Viewport.SCALING_3D_MODE_BILINEAR
 
 ## The size the 3D view is actually rendered at right now, in pixels.
 func internal_size() -> Vector2i:
@@ -176,7 +183,7 @@ func _dynamic_resolution(dt: float) -> void:
 		sc = minf(_dyn_max, sc + 0.03)
 	if not is_equal_approx(sc, vp.scaling_3d_scale):
 		vp.scaling_3d_scale = sc
-		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if sc < 0.99 else Viewport.SCALING_3D_MODE_BILINEAR
+		vp.scaling_3d_mode = _upscale_mode(sc < 0.99)
 
 # ------------------------------------------------------------------ test hooks
 
@@ -235,7 +242,7 @@ func _auto_shots() -> void:
 		print("SHOT ", path)
 	if args.has("stats") and match_node:
 		print("STATS cars=", match_node.cars.size(), " alive=", match_node.enemies_left(), " player_hp=", match_node.player.hp, " pos=", match_node.player.global_position, " fps=", Engine.get_frames_per_second())
-	get_tree().quit()
+	Game.quit_clean()
 
 func _sim_log() -> void:
 	var t := 0.0
@@ -291,7 +298,7 @@ func _sim_log() -> void:
 			_worst_dt = 0.0
 			_slow_frames = 0
 		print("SIM boss=%s " % (str(int(m.boss.hp)) if m.boss else "-"), "t=%d alive=%d player_hp=%d kills=%d avg_dist=%.0f avg_speed_kmh=%.0f state=%s" % [t, m.enemies_left(), m.player.hp, m.player.kills, d / maxf(1, n), spd / maxf(1, m.cars.size()) * 3.6, m.state])
-	get_tree().quit()
+	Game.quit_clean()
 
 func _menu_shots() -> void:
 	pass
@@ -396,7 +403,7 @@ func _title() -> void:
 		_popup("THANKS!", "Feedback opens on GitHub in a new tab.\nIf nothing opened, go to\n" + Game.FEEDBACK_HOME))
 	v.add_child(bf)
 	var b5 := UI.button("QUIT", 28)
-	b5.pressed.connect(func(): get_tree().quit())
+	b5.pressed.connect(func(): Game.quit_clean())
 	# a browser tab can't be quit from inside the game
 	if not OS.has_feature("web"):
 		v.add_child(b5)
@@ -1359,7 +1366,7 @@ func _quit_match() -> void:
 func _on_match_finished(result: String, stats: Dictionary) -> void:
 	if args.has("sim"):
 		print("SIM RESULT ", result, " ", stats)
-		get_tree().quit()
+		Game.quit_clean()
 		return
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_free_match()
@@ -1741,7 +1748,7 @@ func _start_online(lvl: String, roster: Dictionary, spawns: Dictionary) -> void:
 func _online_results() -> void:
 	if args.has("sim"):
 		print("NET RESULT ", Net.ranking())
-		get_tree().quit()
+		Game.quit_clean()
 		return
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_free_match()
@@ -1818,4 +1825,4 @@ func _car_views(out_dir: String) -> void:
 			i += 1
 		b.root.queue_free()
 		await get_tree().process_frame
-	get_tree().quit()
+	Game.quit_clean()
