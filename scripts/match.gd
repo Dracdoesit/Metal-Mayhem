@@ -263,6 +263,12 @@ var _blur: ColorRect
 
 func _process(dt: float) -> void:
 	state_t += dt
+	# a phone turned upright mid-match: the page covers the game with "turn sideways",
+	# so pause behind it instead of driving blind
+	if state == "play" and not get_tree().paused and not Net.online and OS.has_feature("web") and TouchControls.wanted():
+		var ws := DisplayServer.window_get_size()
+		if ws.y > ws.x:
+			_toggle_pause()
 	if _blur and player and not OS.has_environment("MM_NOBLUR"):
 		# starts at about 110 km/h, full by 220 km/h or while boosting
 		var kmh: float = player.speed() * 3.6
@@ -493,6 +499,11 @@ func _unhandled_input(e: InputEvent) -> void:
 		Sfx.play("click", null, -6.0)
 	elif e.is_action_pressed("mute"):
 		Sfx.toggle_mute()
+
+## Leaving the app or the browser tab (a call, a notification) pauses the match.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and state == "play" and not get_tree().paused and not Net.online and TouchControls.wanted():
+		_toggle_pause()
 
 func _toggle_pause() -> void:
 	if get_tree().paused or (Net.online and hud.is_paused()):
