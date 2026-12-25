@@ -9,9 +9,12 @@ extends Control
 ##   weapons:     tap an icon on the HUD weapon bar to pick it.
 ## Buttons are drawn as icons. Size and opacity come from Settings.
 ##
-## SIMPLE layout (the default): the stick also does turbo (push it to the edge and hold), the
-## machine gun fires by itself at whatever is in the sights, and the right thumb has only FIRE
-## (launches the chosen item) and SPECIAL. The full layout above is "advanced" in Settings.
+## PHONE layout (the default, "simple" in the save file), designed for a phone held sideways:
+##   left thumb:  the car drives itself. Slide on the steering bar to turn (relative to where the
+##                thumb lands), BRAKE slows down and reverses, TURBO boosts.
+##   right thumb: hold GUN for the machine gun (it locks on), tap an item button to fire that
+##                item straight away (no selecting), the bolt is the special.
+## Nothing sits in the middle of the screen. The full layout above is "advanced" in Settings.
 
 const STICK_R := 90.0
 const SIZES := {"small": 0.8, "medium": 1.0, "large": 1.22}
@@ -37,16 +40,27 @@ var _turbo_on := false
 ## First-match guide (simple layout): one hint at a time, each cleared by doing it or after a
 ## while, so it never holds anyone up. Shown until finished once.
 const GUIDE := [
-	{"id": "drive", "text": "Drag here to drive and steer", "max": 14.0},
-	{"id": "turbo", "text": "Push all the way up and hold for TURBO", "max": 12.0},
-	{"id": "fire", "text": "Your gun fires by itself.\nTap here to launch a missile", "max": 14.0},
+	{"id": "drive", "text": "The car drives itself.\nSlide here to steer", "max": 14.0},
+	{"id": "fire", "text": "Hold GUN to shoot", "max": 12.0},
+	{"id": "items", "text": "Tap an item to fire it", "max": 12.0},
+	{"id": "turbo", "text": "TURBO for a burst of speed", "max": 9.0},
 	{"id": "special", "text": "Your special power. Tap when it's charged", "max": 9.0},
-	{"id": "weapons", "text": "Tap a weapon to choose what FIRE launches", "max": 7.0},
 ]
 var _guide := -1            # step index, -1 when no guide is showing
 var _guide_t := 0.0
 var _drive_t := 0.0
 var _did := {}              # guide ids the player has done
+
+## Phone layout state, read by the match each frame.
+var steer := 0.0            # -1 full left .. 1 full right
+var gun_held := false
+var brake_held := false
+var turbo_held := false
+var fire_item := ""         # an item tapped this frame, cleared by the match once fired
+var _steer_id := -1
+var _steer_x0 := 0.0
+var _items: Array = []      # item buttons: {w, centre, r, id}
+var _bar := Rect2()         # the steering bar
 
 var _stick_id := -1
 var _stick_origin := Vector2.ZERO
@@ -90,10 +104,14 @@ func _layout() -> void:
 	_u = clampf(minf(s.x, s.y) / 11.0, 50.0, 80.0) * mul
 	var u := _u
 	if simple:
+		var g := _gun_centre()
+		_bar = Rect2(u * 0.5, s.y - u * 1.95, u * 4.8, u * 1.3)
 		_buttons = [
-			{"action": "fire_gun", "icon": "fire", "centre": Vector2(s.x - u * 1.6, s.y - u * 1.6), "r": u * 1.1, "col": Color(1.0, 0.4, 0.2)},
-			{"action": "use_special", "icon": "special", "centre": Vector2(s.x - u * 1.25, s.y - u * 4.0), "r": u * 0.7, "col": Color(1.0, 0.82, 0.2)},
-			{"action": "pause", "icon": "pause", "centre": Vector2(s.x * 0.73, u * 0.5), "r": u * 0.34, "col": Color(0.9, 0.9, 0.9)},
+			{"action": "gun", "icon": "fire", "label": "GUN", "centre": g, "r": u * 1.25, "col": Color(1.0, 0.5, 0.2)},
+			{"action": "use_special", "icon": "special", "label": "SPECIAL", "centre": g + Vector2(u * 0.85, -u * 2.5), "r": u * 0.65, "col": Color(1.0, 0.82, 0.2)},
+			{"action": "brake", "icon": "brake", "label": "BRAKE", "centre": Vector2(u * 1.2, s.y - u * 3.25), "r": u * 0.7, "col": Color(1.0, 0.42, 0.35)},
+			{"action": "turbo", "icon": "turbo", "label": "TURBO", "centre": Vector2(u * 4.4, s.y - u * 3.25), "r": u * 0.7, "col": Color(0.35, 0.65, 1.0)},
+			{"action": "pause", "icon": "pause", "centre": Vector2(s.x * 0.66, u * 0.5), "r": u * 0.34, "col": Color(0.9, 0.9, 0.9)},
 		]
 		for b in _buttons:
 			b["id"] = -1
@@ -111,6 +129,32 @@ func _layout() -> void:
 		b["id"] = -1
 	queue_redraw()
 
+func _gun_centre() -> Vector2:
+	return Vector2(size.x - _u * 1.7, size.y - _u * 1.6)
+
+## Where the item buttons sit: an arc round the GUN button, left to top.
+const ITEM_SLOTS := [Vector2(-2.5, 0.25), Vector2(-2.15, -1.6), Vector2(-0.75, -2.45)]
+
+func _refresh_items() -> void:
+	var p := _player()
+	var want: Array = []
+	if p:
+		for w in Data.WEAPON_ORDER:
+			if w in ["mg", "special"] or not p.has_ammo(w):
+				continue
+			want.append(w)
+			if want.size() == ITEM_SLOTS.size():
+				break
+	var held := {}
+	for it in _items:
+		if it.id != -1:
+			held[it.w] = it.id
+	_items = []
+	var g := _gun_centre()
+	for k in want.size():
+		var sl: Vector2 = ITEM_SLOTS[k]
+		_items.append({"w": want[k], "centre": g + sl * _u, "r": _u * 0.75, "id": held.get(want[k], -1)})
+
 func _guide_tick(dt: float) -> void:
 	if not simple or M == null or M.get("state") != "play" or get_tree().paused:
 		return
@@ -119,11 +163,11 @@ func _guide_tick(dt: float) -> void:
 			return
 		_guide = 0
 		_guide_t = 0.0
-	if _stick_id != -1:
+	if _stick_id != -1 or _steer_id != -1:
 		_drive_t += dt
 	if _drive_t > 1.5:
 		_did["drive"] = true
-	if _turbo_on:
+	if _turbo_on or turbo_held:
 		_did["turbo"] = true
 	_guide_t += dt
 	var step: Dictionary = GUIDE[_guide]
@@ -141,6 +185,18 @@ func _guide_tick(dt: float) -> void:
 func _guide_target() -> Array:
 	var id: String = GUIDE[_guide].id
 	match id:
+		"drive" when simple:
+			return [_bar.get_center(), _bar.size.x * 0.55]
+		"items":
+			if not _items.is_empty():
+				return [_items[0].centre, _items[0].r]
+			return [_gun_centre() + ITEM_SLOTS[0] * _u, _u * 0.75]
+		"fire" when simple:
+			return [_gun_centre(), _u * 1.25]
+		"turbo" when simple:
+			for b in _buttons:
+				if b.action == "turbo":
+					return [b.centre, b.r]
 		"drive", "turbo":
 			var c := _stick_origin if _stick_id != -1 else Vector2(size.x * 0.13, size.y * 0.62)
 			if id == "turbo":
@@ -201,8 +257,10 @@ func _wheel_pos(i: int) -> Vector2:
 	return e.centre + Vector2(cos(a), sin(a)) * _u * 1.35
 
 func _process(dt: float) -> void:
-	# simple layout: the stick held at its forward edge for a moment lights the turbo
 	if simple:
+		_refresh_items()
+	# (old simple layout) the stick held at its forward edge for a moment lit the turbo
+	if false:
 		var v := (_stick_pos - _stick_origin) / STICK_R if _stick_id != -1 else Vector2.ZERO
 		var at_edge := v.y < -0.85 and absf(v.x) < 0.6
 		_edge_t = _edge_t + dt if at_edge else 0.0
@@ -231,7 +289,9 @@ func _input(e: InputEvent) -> void:
 			_touch_up(t)
 	elif e is InputEventScreenDrag:
 		var d := e as InputEventScreenDrag
-		if d.index == _stick_id:
+		if simple and d.index == _steer_id:
+			_steer_to(d.position.x)
+		elif d.index == _stick_id:
 			_stick_pos = d.position
 			_apply_stick()
 		elif _wheel_open and d.index == _wheel_id:
@@ -257,6 +317,20 @@ func _touch_down(t: InputEventScreenTouch) -> void:
 				_press(b.action, true)
 			get_viewport().set_input_as_handled()
 			return
+	if simple:
+		for it in _items:
+			if it.id == -1 and t.position.distance_to(it.centre) < it.r * 1.2:
+				it.id = t.index
+				fire_item = it.w
+				_did["items"] = true
+				get_viewport().set_input_as_handled()
+				return
+		# anywhere else low on the left half steers, measured from where the thumb lands
+		if t.position.x < size.x * 0.5 and t.position.y > size.y * 0.3 and _steer_id == -1:
+			_steer_id = t.index
+			_steer_x0 = t.position.x
+			_steer_to(t.position.x)
+		return
 	# the HUD weapon bar: tap an icon to pick that weapon
 	var w := _weapon_at(t.position)
 	if w >= 0:
@@ -284,6 +358,12 @@ func _touch_up(t: InputEventScreenTouch) -> void:
 					_wheel_t = 3.0
 			else:
 				_press(b.action, false)
+	for it in _items:
+		if it.id == t.index:
+			it.id = -1
+	if t.index == _steer_id:
+		_steer_id = -1
+		steer = 0.0
 	if t.index == _stick_id:
 		_stick_id = -1
 		_apply_stick()
@@ -328,7 +408,24 @@ func _tap_action(action: String) -> void:
 	up.pressed = false
 	Input.parse_input_event(up)
 
+func _steer_to(x: float) -> void:
+	# a full lock is a thumb's width and a half from where it landed; a small dead zone,
+	# then eased so small moves are gentle
+	var v := clampf((x - _steer_x0) / (_u * 1.5), -1.0, 1.0)
+	steer = 0.0 if absf(v) < 0.08 else signf(v) * pow((absf(v) - 0.08) / 0.92, 1.25)
+
 func _press(action: String, on: bool) -> void:
+	if action == "gun":
+		gun_held = on
+		if on:
+			_did["fire"] = true
+		return
+	if action == "brake" and simple:
+		brake_held = on
+		return
+	if action == "turbo" and simple:
+		turbo_held = on
+		return
 	if on and action == "fire_gun":
 		_did["fire"] = true
 	if on and action == "use_special":
@@ -376,6 +473,9 @@ func _draw() -> void:
 	_draw_guide()
 
 func _draw_controls() -> void:
+	if simple:
+		_draw_phone()
+		return
 	var p := _player()
 	for b in _buttons:
 		var on: bool = b.id != -1
@@ -426,6 +526,78 @@ func _draw_controls() -> void:
 		if simple:
 			_icon("turbo", hint + Vector2(0, -STICK_R * 0.8 - 16.0), 12.0, Color(1, 1, 1, 0.25 * _alpha))
 
+func _label(text: String, c: Vector2, fs: int, col: Color) -> void:
+	var font: Font = UI.title_font()
+	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	draw_string_outline(font, c - Vector2(w * 0.5, -fs * 0.35), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0, 0, 0, 0.75 * maxf(_alpha, 0.6)))
+	draw_string(font, c - Vector2(w * 0.5, -fs * 0.35), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+
+func _draw_phone() -> void:
+	var p := _player()
+	var a := maxf(_alpha, 0.85)
+	# steering bar: a track with arrows and a knob that follows the thumb
+	var r := _bar.size.y * 0.5
+	var ends := [_bar.position + Vector2(r, r), _bar.end - Vector2(r, r)]
+	var on := _steer_id != -1
+	draw_rect(Rect2(ends[0].x, _bar.position.y, ends[1].x - ends[0].x, _bar.size.y), Color(0.05, 0.05, 0.06, (0.5 if on else 0.35) * a))
+	draw_circle(ends[0], r, Color(0.05, 0.05, 0.06, (0.5 if on else 0.35) * a))
+	draw_circle(ends[1], r, Color(0.05, 0.05, 0.06, (0.5 if on else 0.35) * a))
+	var oc := Color(1, 1, 1, 0.75 * a)
+	draw_arc(ends[0], r, PI / 2, PI * 1.5, 24, oc, 2.5, true)
+	draw_arc(ends[1], r, -PI / 2, PI / 2, 24, oc, 2.5, true)
+	draw_line(Vector2(ends[0].x, _bar.position.y), Vector2(ends[1].x, _bar.position.y), oc, 2.5, true)
+	draw_line(Vector2(ends[0].x, _bar.end.y), Vector2(ends[1].x, _bar.end.y), oc, 2.5, true)
+	for k in 2:
+		var sx := -1.0 if k == 0 else 1.0
+		var ac: Vector2 = ends[k] + Vector2(sx * r * 0.1, 0)
+		var lit := (steer < -0.1 and k == 0) or (steer > 0.1 and k == 1)
+		draw_colored_polygon(PackedVector2Array([ac + Vector2(sx * r * 0.45, 0), ac + Vector2(-sx * r * 0.25, -r * 0.42), ac + Vector2(-sx * r * 0.25, r * 0.42)]),
+			Color(1, 0.8, 0.3, 0.95) if lit else Color(1, 1, 1, 0.8 * a))
+	var knob := _bar.get_center() + Vector2(steer * (ends[1].x - ends[0].x) * 0.5, 0)
+	draw_circle(knob, r * 0.82, Color(1, 1, 1, (0.9 if on else 0.6) * a))
+	# round buttons with an icon and a word
+	for b in _buttons:
+		var held: bool = b.id != -1
+		var c: Color = b.col
+		var ready := true
+		if p and b.action == "use_special":
+			ready = p.sig.n >= 1
+		var fill := Color(0.05, 0.05, 0.06, (0.55 if held else 0.38) * a)
+		if b.action == "gun":
+			fill = Color(0.3, 0.09, 0.03, (0.7 if held else 0.5) * a)
+		draw_circle(b.centre, b.r * (0.94 if held else 1.0), fill)
+		draw_arc(b.centre, b.r, 0, TAU, 48, Color(c.r, c.g, c.b, a * (1.0 if ready else 0.45)), 3.0 if b.action == "gun" else 2.5, true)
+		if p and b.action == "turbo":
+			draw_arc(b.centre, b.r - 5.0, -PI / 2, -PI / 2 + TAU * clampf(p.boost / 100.0, 0.0, 1.0), 40, Color(c.r, c.g, c.b, 0.95 * a), 3.5, true)
+		if p and b.action == "use_special":
+			if p.sig.n < p.sig.max:
+				var per: float = 16.0 * Game.special_mul() * pow(0.8, int(p.upgrades.get("capacitor", 0)))
+				draw_arc(b.centre, b.r - 5.0, -PI / 2, -PI / 2 + TAU * clampf(p.sig.t / per, 0.0, 1.0), 40, Color(c.r, c.g, c.b, 0.95 * a), 3.5, true)
+			for k in int(p.sig.max):
+				var pc: Vector2 = b.centre + Vector2((k - (p.sig.max - 1) * 0.5) * b.r * 0.32, -b.r * 0.62)
+				draw_circle(pc, b.r * 0.09, Color(1, 0.85, 0.3, a) if k < p.sig.n else Color(1, 1, 1, 0.25 * a))
+		var label: String = b.get("label", "")
+		var iy: float = -b.r * 0.12 if label != "" else 0.0
+		_icon(b.icon, b.centre + Vector2(0, iy), b.r * (0.42 if b.action == "gun" else 0.45), Color(1, 1, 1, (0.95 if held else 0.85) * a * (1.0 if ready else 0.5)))
+		if label != "":
+			_label(label, b.centre + Vector2(0, b.r * 0.52), int(clampf(b.r * (0.3 if b.action == "gun" else 0.3), 13.0, 32.0)), Color(1, 1, 1, 0.95 * a))
+	# one button per carried item: icon, name and ammo; a tap fires it
+	for it in _items:
+		var held: bool = it.id != -1
+		var col: Color = Data.WEAPONS[it.w].color
+		draw_circle(it.centre, it.r * (0.94 if held else 1.0), Color(0.05, 0.05, 0.06, (0.55 if held else 0.4) * a))
+		draw_arc(it.centre, it.r, 0, TAU, 40, Color(col.r, col.g, col.b, a), 2.5, true)
+		var tex := ItemIcon.texture(it.w, self)
+		var isz: float = it.r * 1.0
+		draw_texture_rect(tex, Rect2(it.centre - Vector2(isz, isz) * 0.5 - Vector2(0, it.r * 0.12), Vector2(isz, isz)), false, Color(1, 1, 1, a))
+		var nm: String = str(Data.WEAPONS[it.w].name).to_upper().get_slice(" ", 0)
+		_label(nm.substr(0, 9), it.centre + Vector2(0, it.r * 0.56), int(clampf(it.r * 0.3, 13.0, 24.0)), Color(1, 1, 1, 0.95 * a))
+		if p:
+			var badge: Vector2 = it.centre + Vector2(it.r * 0.72, -it.r * 0.72)
+			draw_circle(badge, it.r * 0.3, Color(1, 1, 1, 0.95))
+			draw_arc(badge, it.r * 0.3, 0, TAU, 20, Color(0.07, 0.07, 0.07), 2.0, true)
+			_label(str(p.weapons[it.w]), badge, int(clampf(it.r * 0.32, 11.0, 22.0)), Color(0.07, 0.07, 0.07))
+
 ## Simple line icons, sized by r (about half the button radius).
 func _icon(kind: String, c: Vector2, r: float, col: Color) -> void:
 	var w := maxf(2.0, r * 0.16)
@@ -474,6 +646,9 @@ func _icon(kind: String, c: Vector2, r: float, col: Color) -> void:
 			draw_line(c + Vector2(0.5, -0.1) * r, c + Vector2(0.5, 0.75) * r, col, w, true)
 			draw_line(c + Vector2(-0.5, -0.1) * r, c + Vector2(-0.5, 0.45) * r, col, w, true)
 			draw_colored_polygon(PackedVector2Array([c + Vector2(-0.85, 0.35) * r, c + Vector2(-0.15, 0.35) * r, c + Vector2(-0.5, 0.95) * r]), col)
+		"brake":
+			draw_colored_polygon(PackedVector2Array([c + Vector2(-0.7, -0.35) * r, c + Vector2(0.7, -0.35) * r, c + Vector2(0, 0.6) * r]), col)
+			draw_line(c + Vector2(-0.7, -0.75) * r, c + Vector2(0.7, -0.75) * r, col, w * 1.2, true)
 		"pause":
 			draw_rect(Rect2(c + Vector2(-0.5, -0.6) * r, Vector2(0.32, 1.2) * r), col)
 			draw_rect(Rect2(c + Vector2(0.18, -0.6) * r, Vector2(0.32, 1.2) * r), col)
