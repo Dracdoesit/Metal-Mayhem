@@ -268,6 +268,7 @@ func setup(k: String, player: bool, hp_mul := 1.0) -> void:
 		MK.add(ice_node, MK.cyl(0.0, rng.randf_range(0.2, 0.35), h, 5), cm, Vector3(rng.randf_range(-0.3, 0.3) * sz.x, aabb.end.y + h * 0.3, rng.randf_range(-0.4, 0.4) * sz.z), Vector3(rng.randf_range(-0.4, 0.4), rng.randf_range(0, TAU), rng.randf_range(-0.4, 0.4)), Vector3.ONE, false)
 	ice_ring = MK.add(ice_node, MK.torus(0.92, 1.0), MK.glow(Color(0.5, 0.85, 1.0), 4.0), Vector3(0, aabb.position.y + 0.15, 0), Vector3.ZERO, Vector3(sz.z * 0.75, 1, sz.z * 0.75), false)
 	ice_label = Label3D.new()
+	ice_label.font = UI.title_font()
 	ice_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	ice_label.no_depth_test = true
 	ice_label.font_size = 72

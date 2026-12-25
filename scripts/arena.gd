@@ -642,6 +642,7 @@ static func pickup_sprite(type: String, host: Node) -> Sprite3D:
 ## Floating name over a pickup: always faces the camera, readable at about 60 m.
 static func pickup_label(type: String, col: Color) -> Label3D:
 	var t := Label3D.new()
+	t.font = UI.title_font()
 	t.text = pickup_name(type)
 	t.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	t.font_size = 64
