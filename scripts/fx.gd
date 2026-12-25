@@ -398,6 +398,9 @@ func _oneshot(p: GPUParticles3D, pos: Vector3, life: float) -> void:
 	get_tree().create_timer(life + 0.5, false).timeout.connect(p.queue_free)
 
 func flash(pos: Vector3, color: Color, energy := 8.0, rng := 18.0, dur := 0.35) -> void:
+	# in a browser every lit object is drawn once more per light, so flashes are skipped there
+	if Game.lite():
+		return
 	var l := _lights[_li]
 	_li = (_li + 1) % _lights.size()
 	l.global_position = pos

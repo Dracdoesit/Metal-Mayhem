@@ -79,6 +79,8 @@ func setup(lvl: String, player_key: String, foe_keys: Array, boss_key := "") -> 
 	arena = Arena.new()
 	add_child(arena)
 	arena.build(lvl)
+	if Game.lite():
+		_lighten_arena()
 	# bullets
 	var bm := MK.glow(Color(1.0, 0.8, 0.35), 9.0)
 	var bmesh := BoxMesh.new()
@@ -143,6 +145,7 @@ func setup(lvl: String, player_key: String, foe_keys: Array, boss_key := "") -> 
 	speed_lines.emitting = false
 	cam.add_child(speed_lines)
 	muzzle_light = OmniLight3D.new()
+	muzzle_light.visible = not Game.lite()
 	muzzle_light.light_color = Color(1, 0.75, 0.35)
 	muzzle_light.omni_range = 9.0
 	muzzle_light.light_energy = 0.0
@@ -306,6 +309,48 @@ func _process(dt: float) -> void:
 			var mk: Label3D = c.get_meta("far_marker")
 			mk.visible = not c.dead and state == "play" and c.global_position.distance_to(cam.global_position) > 40.0
 
+## Browser builds: merge the static scenery, turn the lamps off and drop sun shadows on phones.
+## Measured in Chrome at phone size on v35: 2,300 draw calls and 98 lamps held Sunvale at 6 to 8 fps.
+func _lighten_arena() -> void:
+	var keep: Array = [arena.weather]
+	for f in arena.follow:
+		keep.append(f.node)
+	for p in arena.pads:
+		keep.append_array([p.node, p.item, p.light])
+	for b in arena.balls:
+		keep.append_array([b.body, b.chain])
+	var lamps := 0
+	for l in arena.find_children("*", "Light3D", true, false):
+		if l is OmniLight3D or l is SpotLight3D:
+			# out of range of everything rather than hidden, so code that shows them again is harmless
+			(l as Light3D).light_cull_mask = 0
+			(l as Light3D).light_energy = 0.0
+			if l is OmniLight3D:
+				(l as OmniLight3D).omni_range = 0.01
+			lamps += 1
+	if TouchControls.wanted() and arena.sun:
+		arena.sun.shadow_enabled = false
+	# full-screen passes: no bloom, and light from a fixed colour instead of re-rendering the
+	# animated sky into a lighting map every frame
+	var env: Environment = arena.env
+	env.glow_enabled = false
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = (arena.theme.ambient as Color).lerp(arena.theme.sky_hor, 0.35)
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+	# small things are only drawn near the camera: pickup pads (88 on Sunvale, each a few meshes,
+	# a name tag and an icon) and breakable props (500+ meshes)
+	var near := 0
+	for p in arena.pads:
+		for g in (p.node as Node).find_children("*", "GeometryInstance3D", true, false):
+			(g as GeometryInstance3D).visibility_range_end = 75.0
+			near += 1
+	for body in arena.get_children():
+		if body is StaticBody3D and body.get_script() != null:
+			for g in body.find_children("*", "GeometryInstance3D", true, false):
+				(g as GeometryInstance3D).visibility_range_end = 90.0
+				near += 1
+	print("LITE merged=%d lamps_off=%d near_only=%d" % [Batch.merge(arena, keep, arena.sun == null or arena.sun.shadow_enabled), lamps, near])
+
 ## Power crates: every 50 s (first at 30 s) a crate lands at the pad nearest the arena
 ## centre: full special, 2 power missiles and half armor back. A light beacon marks it.
 var _crate_t := 30.0
@@ -348,6 +393,7 @@ func _crate_tick(dt: float) -> void:
 	tag.position = Vector3(0, 2.2, 0)
 	n.add_child(tag)
 	var l := OmniLight3D.new()
+	l.light_cull_mask = 0 if Game.lite() else 0xFFFFF
 	l.light_color = gold
 	l.light_energy = 3.0
 	l.omni_range = 10.0
@@ -1042,6 +1088,7 @@ func make_fire(pos: Vector3, r: float, life: float, owner: Car, safe_owner := fa
 		n.add_child(fl)
 	if not lite:
 		var l := OmniLight3D.new()
+		l.light_cull_mask = 0 if Game.lite() else 0xFFFFF
 		l.light_color = Color(1, 0.45, 0.1)
 		l.light_energy = 5.0
 		l.omni_range = r * 2.5
@@ -1557,6 +1604,7 @@ func spawn_drop(pos: Vector3, kind: String) -> void:
 	spr.position = Vector3(0, 3.0, 0)
 	n.add_child(spr)
 	var l := OmniLight3D.new()
+	l.light_cull_mask = 0 if Game.lite() else 0xFFFFF
 	l.light_color = col
 	l.light_energy = 1.5
 	l.omni_range = 6.0
@@ -1582,6 +1630,7 @@ func _burning_wreck(c: Car) -> void:
 	c.add_child(sm)
 	sm.position = Vector3(0, 1.8, 0)
 	var glow := OmniLight3D.new()
+	glow.light_cull_mask = 0 if Game.lite() else 0xFFFFF
 	glow.light_color = Color(1.0, 0.5, 0.15)
 	glow.light_energy = 2.2
 	glow.omni_range = 9.0
