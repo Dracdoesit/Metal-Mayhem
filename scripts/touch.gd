@@ -313,7 +313,7 @@ func _weapon_at(p: Vector2) -> int:
 	var cells: Dictionary = M.hud.wcells
 	var i := 0
 	for w in Data.WEAPON_ORDER:
-		if cells.has(w) and (cells[w].cell as Control).get_global_rect().grow(4.0).has_point(p):
+		if cells.has(w) and (cells[w].cell as Control).is_visible_in_tree() and (cells[w].cell as Control).get_global_rect().grow(4.0).has_point(p):
 			return i
 		i += 1
 	return -1
@@ -389,7 +389,10 @@ func _draw_controls() -> void:
 		if p and b.action == "turbo":
 			draw_arc(b.centre, b.r - 4.0, -PI / 2, -PI / 2 + TAU * clampf(p.boost / 100.0, 0.0, 1.0), 40, Color(c.r, c.g, c.b, 0.9 * _alpha), 3.0, true)
 		_icon(b.icon, b.centre, b.r * 0.55, Color(1, 1, 1, (0.95 if on else 0.8) * _alpha * (1.0 if ready else 0.45)))
-		# special charges as pips under the icon
+		# special: a ring fills while the next charge recharges, pips show charges held
+		if p and b.action == "use_special" and p.sig.n < p.sig.max:
+			var per: float = 16.0 * Game.special_mul() * pow(0.8, int(p.upgrades.get("capacitor", 0)))
+			draw_arc(b.centre, b.r - 4.0, -PI / 2, -PI / 2 + TAU * clampf(p.sig.t / per, 0.0, 1.0), 40, Color(c.r, c.g, c.b, 0.9 * _alpha), 3.0, true)
 		if p and b.action == "use_special":
 			for k in int(p.sig.max):
 				var pc: Vector2 = b.centre + Vector2((k - (p.sig.max - 1) * 0.5) * b.r * 0.32, b.r * 0.62)

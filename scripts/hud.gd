@@ -37,6 +37,8 @@ var pause_box: Control
 var status_lbl: Label
 var perks_lbl: Label
 var _touch := TouchControls.wanted()
+## Phone with the simple layout: a lighter HUD that leaves the middle of the screen to the game.
+var _phone: bool = _touch and Game.settings.get("touch_layout", "simple") == "simple"
 var combo_lbl: Label
 var lives_lbl: Label
 var score_lbl: Label
@@ -153,36 +155,40 @@ func _status_panel() -> void:
 	v.add_theme_constant_override("separation", 4)
 	p.add_child(v)
 	var car: Car = M.player
-	name_lbl = UI.label(car.def.car + "  ·  " + car.def.driver, 26, car.def.glow.lightened(0.2), true, 4)
+	name_lbl = UI.label(car.def.car + ("" if _phone else "  ·  " + car.def.driver), 26, car.def.glow.lightened(0.2), true, 4)
 	v.add_child(name_lbl)
 	var h1 := HBoxContainer.new()
 	v.add_child(h1)
-	h1.add_child(UI.label("ARMOR", 16, Color(0.8, 0.8, 0.8), false))
-	hp_bar = UI.bar(Color(0.2, 0.95, 0.35), 290, 22)
+	h1.add_child(UI.label("ARMOR", 22 if _phone else 16, Color(0.85, 0.85, 0.85), _phone))
+	hp_bar = UI.bar(Color(0.2, 0.95, 0.35), 240 if _phone else 290, 30 if _phone else 22)
 	h1.add_child(hp_bar)
-	hp_num = UI.label("100", 20, Color.WHITE, true)
+	hp_num = UI.label("100", 30 if _phone else 20, Color.WHITE, true, 4 if _phone else 0)
 	h1.add_child(hp_num)
 	var h2 := HBoxContainer.new()
 	v.add_child(h2)
-	h2.add_child(UI.label("TURBO", 16, Color(0.8, 0.8, 0.8), false))
-	boost_bar = UI.bar(Color(0.25, 0.6, 1.0), 290, 12)
+	h2.add_child(UI.label("TURBO", 22 if _phone else 16, Color(0.85, 0.85, 0.85), _phone))
+	boost_bar = UI.bar(Color(0.25, 0.6, 1.0), 240 if _phone else 290, 16 if _phone else 12)
 	h2.add_child(boost_bar)
 	var h3 := HBoxContainer.new()
 	v.add_child(h3)
 	h3.add_child(UI.label("ENERGY", 16, Color(0.8, 0.8, 0.8), false))
 	energy_bar = UI.bar(Color(0.75, 0.35, 1.0), 290, 12)
 	h3.add_child(energy_bar)
+	# the simple phone layout has no energy moves, so the meter would only be clutter
+	h3.visible = not _phone
 	# key hints mean nothing on a phone: the touch ENERGY wheel shows the moves instead
 	if not TouchControls.wanted():
 		v.add_child(UI.label("%s SHIELD 50 · %s FREEZE 35 · %s JUMP 15" % [_key_name("energy_shield"), _key_name("energy_freeze"), _key_name("energy_jump")], 14, Color(0.78, 0.65, 1.0), false))
-	lives_lbl = UI.label("", 18, Color(1, 0.85, 0.5), true)
+	lives_lbl = UI.label("", 24 if _phone else 18, Color(1, 0.85, 0.5), true, 4 if _phone else 0)
 	v.add_child(lives_lbl)
-	status_lbl = UI.label("", 18, Color(0.6, 0.9, 1.0), true)
+	status_lbl = UI.label("", 24 if _phone else 18, Color(0.6, 0.9, 1.0), true, 4 if _phone else 0)
 	v.add_child(status_lbl)
+	status_lbl.visible = false
 	perks_lbl = UI.label("", 14, Color(1.0, 0.75, 0.35), false)
 	perks_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	perks_lbl.custom_minimum_size = Vector2(360, 0)
 	v.add_child(perks_lbl)
+	perks_lbl.visible = false
 
 ## Special meter, just above the weapon bar: name, key, charges and a recharge bar.
 func _special_meter() -> void:
@@ -196,6 +202,8 @@ func _special_meter() -> void:
 	sp_box.offset_top = -186
 	sp_box.offset_bottom = -136
 	root.add_child(sp_box)
+	# on a phone the bolt button shows the charges and the recharge itself
+	sp_box.visible = not _phone
 	var h := HBoxContainer.new()
 	h.alignment = BoxContainer.ALIGNMENT_CENTER
 	h.add_theme_constant_override("separation", 10)
@@ -229,7 +237,7 @@ func _missile_warning(dt: float) -> void:
 	_warn_t = maxf(0.0, _warn_t - dt)
 	if p == null or p.dead:
 		missile_lbl.hide()
-		stage_lbl.show()
+		stage_lbl.visible = not _phone
 		return
 	var close := 1e9
 	var behind := false
@@ -248,7 +256,7 @@ func _missile_warning(dt: float) -> void:
 			Sfx.play("click", null, 2.0, 1.8)
 
 	missile_lbl.visible = _warn_t > 0.0
-	stage_lbl.visible = not missile_lbl.visible
+	stage_lbl.visible = not missile_lbl.visible and not _phone
 
 func _draw_missiles(cam: Camera3D, vs: Vector2, ctr: Vector2) -> void:
 	var p: Car = M.player
@@ -387,6 +395,14 @@ func _weapon_panel() -> void:
 	p.offset_right = 440
 	p.offset_top = -128
 	p.offset_bottom = -20
+	if _phone:
+		# shrink to the weapons actually carried, centred, and leave room for both thumbs
+		p.offset_left = 0
+		p.offset_right = 0
+		p.offset_top = -10
+		p.offset_bottom = -10
+		p.grow_horizontal = Control.GROW_DIRECTION_BOTH
+		p.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	root.add_child(p)
 	var v := VBoxContainer.new()
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -394,9 +410,9 @@ func _weapon_panel() -> void:
 	var top := HBoxContainer.new()
 	top.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(top)
-	wname = UI.label("", 28, Color(1, 0.8, 0.3), true, 4)
+	wname = UI.label("", 30 if _phone else 28, Color(1, 0.8, 0.3), true, 4)
 	top.add_child(wname)
-	wammo = UI.label("", 26, Color.WHITE, true, 4)
+	wammo = UI.label("", 30 if _phone else 26, Color.WHITE, true, 4)
 	top.add_child(wammo)
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -404,15 +420,15 @@ func _weapon_panel() -> void:
 	v.add_child(row)
 	for w in Data.WEAPON_ORDER:
 		var cell := PanelContainer.new()
-		cell.custom_minimum_size = Vector2(76, 58)
+		cell.custom_minimum_size = Vector2(96, 76) if _phone else Vector2(76, 58)
 		cell.add_theme_stylebox_override("panel", UI.panel_style(Color(0.1, 0.08, 0.07, 0.8), Color(0.3, 0.25, 0.2), 1))
 		var hb := HBoxContainer.new()
 		hb.alignment = BoxContainer.ALIGNMENT_CENTER
 		cell.add_child(hb)
 		var col: Color = Color(1, 0.8, 0.2) if w == "special" else (Color(1, 0.95, 0.8) if w == "mg" else Data.WEAPONS[w].color)
 		hb.add_theme_constant_override("separation", 2)
-		hb.add_child(ItemIcon.make(w, 48))
-		var n := UI.label("", 20, Color.WHITE, true, 3)
+		hb.add_child(ItemIcon.make(w, 60 if _phone else 48))
+		var n := UI.label("", 28 if _phone else 20, Color.WHITE, true, 3)
 		hb.add_child(n)
 		row.add_child(cell)
 		wcells[w] = {"cell": cell, "n": n, "col": col, "on": UI.panel_style(Color(0.35, 0.12, 0.03, 0.9), col, 3), "off": cell.get_theme_stylebox("panel"), "state": false}
@@ -426,6 +442,8 @@ func _weapon_panel() -> void:
 	speed_lbl.offset_top = -100
 	speed_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	root.add_child(speed_lbl)
+	# the FIRE button lives there on a phone
+	speed_lbl.visible = not _touch
 
 func _top() -> void:
 	var p := UI.panel()
@@ -441,12 +459,13 @@ func _top() -> void:
 	stage_lbl = UI.label(M.level.name, 18, Color(0.85, 0.75, 0.6), true)
 	stage_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(stage_lbl)
+	stage_lbl.visible = not _phone
 	# Temporarily use the arena name slot so alerts never cover the car.
 	missile_lbl = UI.label("", 22, Color(1, 0.32, 0.22), true, 4)
 	missile_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	missile_lbl.hide()
 	v.add_child(missile_lbl)
-	enemies_lbl = UI.label("", 30, Color(1, 0.45, 0.2), true, 4)
+	enemies_lbl = UI.label("", 34 if _phone else 30, Color(1, 0.45, 0.2), true, 4)
 	enemies_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(enemies_lbl)
 	if Net.online:
@@ -460,7 +479,7 @@ func _top() -> void:
 		root.add_child(bp)
 		board_lbl = UI.label("", 18, Color(1, 0.9, 0.8), true)
 		bp.add_child(board_lbl)
-	score_lbl = UI.label("SCORE 0", 24, Color(1, 0.9, 0.5), true, 4)
+	score_lbl = UI.label("SCORE 0", 28 if _phone else 24, Color(1, 0.9, 0.5), true, 4)
 	score_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(score_lbl)
 	boss_box = VBoxContainer.new()
@@ -617,6 +636,7 @@ func tick(dt: float) -> void:
 	if p.shield > 0.0:
 		st.append("SHIELD")
 	status_lbl.text = "  ".join(st)
+	status_lbl.visible = status_lbl.text != ""
 	# active perks and Endless upgrade levels
 	var pl := []
 	for pk in p.perks:
@@ -626,6 +646,7 @@ func tick(dt: float) -> void:
 	var ptxt := " · ".join(pl)
 	if perks_lbl.text != ptxt:
 		perks_lbl.text = ptxt
+		perks_lbl.visible = ptxt != ""
 	var w := p.sel
 	if w == "mg":
 		wname.text = "MACHINE GUN  "
@@ -641,6 +662,11 @@ func tick(dt: float) -> void:
 		var c: Dictionary = wcells[k]
 		c.n.text = "" if k == "mg" else (str(n) if n > 0 else "")
 		c.cell.modulate = Color(1, 1, 1, 1.0 if n > 0 else 0.35)
+		if _phone:
+			# only what can be fired right now; the bolt button covers the special
+			var show: bool = k != "special" and (n > 0 or k == w)
+			if c.cell.visible != show:
+				c.cell.visible = show
 		if c.state != (k == w):
 			c.state = k == w
 			c.cell.add_theme_stylebox_override("panel", c.on if c.state else c.off)

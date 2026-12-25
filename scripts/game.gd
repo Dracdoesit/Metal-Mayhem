@@ -27,7 +27,7 @@ const GFX_TARGET := {"low": 720, "medium": 1080, "high": 1440, "ultra": 2160}
 const GFX_ORDER := ["low", "medium", "high", "ultra"]
 
 ## High and Ultra turn on the costly effects (volumetric fog, spot shadows, big shadow maps).
-const BUILD := "v34"
+const BUILD := "v35"
 const FEEDBACK_HOME := "github.com/Dracdoesit/Metal-Mayhem/issues"
 
 ## Opens a new GitHub issue for playtest feedback, pre-filled with the build, device type and
@@ -523,7 +523,15 @@ func save() -> void:
 		f.store_string(JSON.stringify({"settings": settings, "endings": unlocked_endings, "profile": profile}))
 
 func diff() -> Dictionary:
-	return Data.DIFF[settings.diff]
+	var d: Dictionary = Data.DIFF[settings.diff]
+	# steering with a thumb is harder than with keys, so offline phone players get a softer
+	# fight: less damage taken and slower enemy weapons, and a gentle first match while the
+	# touch guide is still teaching the controls
+	if not Net.online and TouchControls.wanted() and settings.get("touch_layout", "simple") == "simple":
+		d = d.duplicate()
+		d.dmg *= 0.5 if not settings.get("touch_guide_done", false) else 0.75
+		d.wcd *= 1.25
+	return d
 
 func start_tournament(key: String) -> void:
 	mode = "tour"
