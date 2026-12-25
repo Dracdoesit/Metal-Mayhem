@@ -287,6 +287,7 @@ func setup(k: String, player: bool, hp_mul := 1.0) -> void:
 	if is_player or is_boss:
 		for h in build.head:
 			var sl := SpotLight3D.new()
+			sl.light_cull_mask = 0 if Game.lite() else 0xFFFFF
 			sl.position = h + Vector3(0, 0, 0.1)
 			sl.rotation = Vector3(-0.12, PI, 0)
 			sl.light_color = Color(1, 0.93, 0.8)

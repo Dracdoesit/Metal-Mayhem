@@ -55,6 +55,11 @@ func open_feedback(where: String) -> void:
 	var url := "https://%s/new?title=%s&body=%s" % [FEEDBACK_HOME, ("Playtest feedback (" + BUILD + ")").uri_encode(), body.uri_encode()]
 	OS.shell_open(url)
 
+## Browser builds draw with WebGL, where each draw call and each extra light pass costs far
+## more than on a desktop GPU: scenery is merged, positional lights and phone shadows go.
+func lite() -> bool:
+	return OS.has_feature("web") or OS.has_environment("MM_LITE")
+
 func hq() -> bool:
 	return settings.get("gfx", "medium") in ["high", "ultra"]
 var unlocked_endings: Array = []
