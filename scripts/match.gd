@@ -40,6 +40,7 @@ var _intro_len := 3.6
 var _warm_done := false
 var _smooth_frames := 0
 var _warm_ms := 0
+var _warm_start_ms := 0
 var _warm_lbl: Label
 var mflash := {}
 var streak := 0
@@ -302,14 +303,16 @@ func _process(dt: float) -> void:
 		_blur.visible = cur > 0.02
 	# browsers (Safari above all) stall for seconds the first time each effect is drawn.
 	# The intro holds before its countdown until frames come back smooth, so the stalls
-	# happen behind "GET READY" instead of in the fight (at most 20 s).
+	# happen behind "GET READY" instead of in the fight (at most 12 s of real time).
 	if state == "intro" and Game.lite() and not _warm_done:
 		# measured on the wall clock: the engine caps a frame's delta, so a 10 s stall
 		# would otherwise look like a smooth frame
 		var now_ms := Time.get_ticks_msec()
+		if _warm_start_ms == 0:
+			_warm_start_ms = now_ms
 		_smooth_frames = _smooth_frames + 1 if now_ms - _warm_ms < 120 else 0
 		_warm_ms = now_ms
-		if state_t > 1.2 and (_smooth_frames >= 20 or state_t > 20.0):
+		if state_t > 1.2 and (_smooth_frames >= 20 or now_ms - _warm_start_ms > 12000):
 			_warm_done = true
 			_intro_len = state_t + 3.0
 			print("WARM done at %.1fs" % state_t)
