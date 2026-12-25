@@ -82,11 +82,14 @@ func setup(lvl: String, player_key: String, foe_keys: Array, boss_key := "") -> 
 	fx = FX.new()
 	fx.quality_high = Game.hq()
 	add_child(fx)
+	var t_b := Time.get_ticks_msec()
 	arena = Arena.new()
 	add_child(arena)
 	arena.build(lvl)
+	var t_l := Time.get_ticks_msec()
 	if Game.lite():
 		_lighten_arena()
+	print("LOADTIME build=%dms lighten=%dms" % [t_l - t_b, Time.get_ticks_msec() - t_l])
 	# bullets
 	var bm := MK.glow(Color(1.0, 0.8, 0.35), 9.0)
 	var bmesh := BoxMesh.new()

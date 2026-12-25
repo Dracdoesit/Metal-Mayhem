@@ -402,6 +402,17 @@ func _clear() -> void:
 	screen = UI.full(Control.new())
 	ui.add_child(screen)
 
+func _late_showroom() -> void:
+	for k in 3:
+		await get_tree().process_frame
+	if showroom == null:
+		_ensure_showroom()
+		showroom.show_car(Data.DRIVER_KEYS[sel_idx])
+	for k in 3:
+		await get_tree().process_frame
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("window.mmReady&&mmReady()")
+
 func _ensure_showroom() -> void:
 	if showroom == null:
 		showroom = Showroom.new()
@@ -411,8 +422,14 @@ func _ensure_showroom() -> void:
 	Sfx.play_music("music_menu")
 
 func _title() -> void:
-	_ensure_showroom()
-	showroom.show_car(Data.DRIVER_KEYS[sel_idx])
+	# web: the menu appears first and the 3D garage behind it a moment later, so the
+	# screen isn't black while the browser prepares the garage's graphics
+	var late := OS.has_feature("web") and showroom == null
+	if not late:
+		_ensure_showroom()
+		showroom.show_car(Data.DRIVER_KEYS[sel_idx])
+	else:
+		_late_showroom.call_deferred()
 	_clear()
 	var shade := ColorRect.new()
 	UI.full(shade)
@@ -1420,6 +1437,8 @@ func _pick_foes(n: int, exclude: String) -> Array:
 var _last_setup := []
 
 func _start_match(lvl: String, car: String, foes: Array, boss: String) -> void:
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("window.mmReady&&mmReady()")
 	_last_setup = [lvl, car, foes, boss]
 	_clear()
 	if showroom:
