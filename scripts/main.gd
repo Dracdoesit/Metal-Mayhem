@@ -413,7 +413,7 @@ func _title() -> void:
 	_daily_panel()
 	if bonus > 0:
 		_popup("DAILY BONUS", "Day %d in a row: +%d coins\nCome back tomorrow for more." % [Game.profile.bonus_streak, bonus])
-	var foot := UI.label("Endings unlocked: %d / 8      Stars: %d / %d      M: mute" % [Game.unlocked_endings.size(), Game.total_stars(), Data.ARENA_ORDER.size() * 3], 18, Color(0.7, 0.65, 0.6))
+	var foot := UI.label(("Endings unlocked: %d / 8      Stars: %d / %d" % [Game.unlocked_endings.size(), Game.total_stars(), Data.ARENA_ORDER.size() * 3]) + ("" if TouchControls.wanted() else "      M: mute"), 18, Color(0.7, 0.65, 0.6))
 	foot.anchor_top = 1.0
 	foot.anchor_bottom = 1.0
 	foot.offset_top = -40
@@ -872,7 +872,7 @@ func _select(mode: String) -> void:
 	confirm.custom_minimum_size = Vector2(300, 0)
 	bar2.add_child(confirm)
 	confirm.grab_focus()
-	var hint := UI.label("◀ ▶  or  A / D  to browse", 18, Color(0.7, 0.7, 0.7))
+	var hint := UI.label("Tap a car to look at it" if TouchControls.wanted() else "◀ ▶  or  A / D  to browse", 18, Color(0.7, 0.7, 0.7))
 	hint.anchor_top = 1.0
 	hint.offset_top = -40
 	hint.anchor_left = 0.5
