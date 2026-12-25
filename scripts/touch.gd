@@ -46,7 +46,6 @@ const GUIDE := [
 	{"id": "drive", "text": "Joystick: push up to drive,\nsideways to steer", "max": 14.0},
 	{"id": "fire", "text": "Hold GUN to shoot", "max": 12.0},
 	{"id": "items", "text": "Tap an item to fire it", "max": 12.0},
-	{"id": "turbo", "text": "TURBO for a burst of speed", "max": 9.0},
 	{"id": "special", "text": "Your special power. Tap when it's charged", "max": 9.0},
 ]
 var _guide := -1            # step index, -1 when no guide is showing
@@ -58,7 +57,8 @@ var _did := {}              # guide ids the player has done
 var gun_held := false
 var brake_held := false
 var turbo_held := false
-var fire_item := ""         # an item tapped this frame, cleared by the match once fired
+var fire_item := ""         # an item tapped, kept until the match has fired it (or 1.5 s)
+var fire_item_age := 0.0
 var _steer_x0 := 0.0
 var _items: Array = []      # item buttons: {w, centre, r, id}
 
@@ -110,8 +110,9 @@ func _layout() -> void:
 		var g := _gun_centre()
 		_buttons = [
 			{"action": "gun", "icon": "fire", "label": "GUN", "centre": g, "r": u * 1.25, "col": Color(1.0, 0.5, 0.2)},
-			{"action": "use_special", "icon": "special", "label": "SPECIAL", "centre": g + Vector2(u * 0.85, -u * 2.5), "r": u * 0.65, "col": Color(1.0, 0.82, 0.2)},
-			{"action": "turbo", "icon": "turbo", "label": "TURBO", "centre": stick_home() + Vector2(STICK_R * 0.15, -STICK_R - u * 1.0), "r": u * 0.7, "col": Color(0.35, 0.65, 1.0)},
+			# the special sits above the joystick, for the left thumb, so the right thumb only
+			# moves between GUN and the items
+			{"action": "use_special", "icon": "special", "label": "SPECIAL", "centre": stick_home() + Vector2(STICK_R * 0.15, -STICK_R - u * 1.05), "r": u * 0.72, "col": Color(1.0, 0.82, 0.2)},
 			{"action": "pause", "icon": "pause", "centre": Vector2(s.x * 0.66, u * 0.5), "r": u * 0.34, "col": Color(0.9, 0.9, 0.9)},
 		]
 		for b in _buttons:
@@ -121,7 +122,6 @@ func _layout() -> void:
 	_buttons = [
 		{"action": "fire_gun", "icon": "fire", "centre": Vector2(s.x - u * 1.45, s.y - u * 1.45), "r": u * 0.95, "col": Color(1.0, 0.4, 0.2)},
 		{"action": "use_special", "icon": "special", "centre": Vector2(s.x - u * 3.35, s.y - u * 0.95), "r": u * 0.6, "col": Color(1.0, 0.82, 0.2)},
-		{"action": "turbo", "icon": "turbo", "centre": Vector2(s.x - u * 0.95, s.y - u * 3.45), "r": u * 0.5, "col": Color(0.35, 0.65, 1.0)},
 		{"action": "handbrake", "icon": "drift", "centre": Vector2(s.x - u * 2.85, s.y - u * 2.85), "r": u * 0.5, "col": Color(1.0, 0.9, 0.45)},
 		{"action": "energy", "icon": "energy", "centre": Vector2(s.x - u * 2.2, s.y - u * 4.55), "r": u * 0.48, "col": Color(0.8, 0.45, 1.0)},
 		{"action": "pause", "icon": "pause", "centre": Vector2(s.x * 0.73, u * 0.5), "r": u * 0.34, "col": Color(0.9, 0.9, 0.9)},
@@ -140,8 +140,11 @@ func _stick_fixed() -> bool:
 func _gun_centre() -> Vector2:
 	return Vector2(size.x - _u * 1.7, size.y - _u * 1.6)
 
-## Where the item buttons sit: an arc round the GUN button, left to top.
-const ITEM_SLOTS := [Vector2(-2.5, 0.25), Vector2(-2.15, -1.6), Vector2(-0.75, -2.45)]
+## Where the item buttons sit: an arc round the GUN button, left to top, all within a short
+## reach of the right thumb resting on GUN. Bigger than before, and spaced so a tap never
+## lands on the wrong button.
+const ITEM_SLOTS := [Vector2(-2.65, 0.2), Vector2(-2.3, -1.75), Vector2(-0.6, -2.7)]
+const ITEM_R := 0.88
 
 func _refresh_items() -> void:
 	var p := _player()
@@ -161,7 +164,7 @@ func _refresh_items() -> void:
 	var g := _gun_centre()
 	for k in want.size():
 		var sl: Vector2 = ITEM_SLOTS[k]
-		_items.append({"w": want[k], "centre": g + sl * _u, "r": _u * 0.75, "id": held.get(want[k], -1)})
+		_items.append({"w": want[k], "centre": g + sl * _u, "r": _u * ITEM_R, "id": held.get(want[k], -1)})
 
 func _guide_tick(dt: float) -> void:
 	if not simple or M == null or M.get("state") != "play" or get_tree().paused:
@@ -198,7 +201,7 @@ func _guide_target() -> Array:
 		"items":
 			if not _items.is_empty():
 				return [_items[0].centre, _items[0].r]
-			return [_gun_centre() + ITEM_SLOTS[0] * _u, _u * 0.75]
+			return [_gun_centre() + ITEM_SLOTS[0] * _u, _u * ITEM_R]
 		"fire" when simple:
 			return [_gun_centre(), _u * 1.25]
 		"turbo" when simple:
@@ -267,6 +270,7 @@ func _wheel_pos(i: int) -> Vector2:
 func _process(dt: float) -> void:
 	if simple:
 		_refresh_items()
+		fire_item_age += dt
 	# (old simple layout) the stick held at its forward edge for a moment lit the turbo
 	if false:
 		var v := (_stick_pos - _stick_origin) / STICK_R if _stick_id != -1 else Vector2.ZERO
@@ -325,9 +329,10 @@ func _touch_down(t: InputEventScreenTouch) -> void:
 			return
 	if simple:
 		for it in _items:
-			if it.id == -1 and t.position.distance_to(it.centre) < it.r * 1.2:
+			if it.id == -1 and t.position.distance_to(it.centre) < it.r * 1.1:
 				it.id = t.index
 				fire_item = it.w
+				fire_item_age = 0.0
 				_did["items"] = true
 				get_viewport().set_input_as_handled()
 				return
@@ -447,7 +452,7 @@ func _apply_stick() -> void:
 			if not _stick_fixed():
 				_stick_origin = _stick_pos - v * STICK_R
 	# small dead zone; steering is eased so small thumb moves are gentle
-	var sx := 0.0 if absf(v.x) < 0.12 else signf(v.x) * pow((absf(v.x) - 0.12) / 0.88, 1.3)
+	var sx := 0.0 if absf(v.x) < 0.14 else signf(v.x) * pow((absf(v.x) - 0.14) / 0.86, 1.6)
 	var sy := 0.0 if absf(v.y) < 0.15 else v.y
 	_act("steer_left", maxf(0.0, -sx))
 	_act("steer_right", maxf(0.0, sx))
@@ -513,18 +518,12 @@ func _draw_controls() -> void:
 	if _stick_id != -1:
 		draw_circle(_stick_origin, STICK_R, Color(1, 1, 1, 0.1 * _alpha))
 		draw_arc(_stick_origin, STICK_R, 0, TAU, 48, Color(1, 1, 1, 0.5 * _alpha), 2.0, true)
-		if simple:
-			# turbo marker at the top of the ring: blue while boosting
-			var tc := Color(0.35, 0.65, 1.0, 0.95) if _turbo_on else Color(1, 1, 1, 0.35 * _alpha)
-			_icon("turbo", _stick_origin + Vector2(0, -STICK_R - 18.0), 14.0, tc)
 		draw_circle(_stick_pos, STICK_R * 0.42, Color(1, 1, 1, 0.4 * _alpha))
 	else:
 		# a faint ring shows where the stick lives until the first touch
 		var hint := Vector2(size.x * 0.13, size.y * 0.62)
 		draw_arc(hint, STICK_R * 0.8, 0, TAU, 48, Color(1, 1, 1, 0.18 * _alpha), 2.0, true)
 		draw_circle(hint, STICK_R * 0.3, Color(1, 1, 1, 0.1 * _alpha))
-		if simple:
-			_icon("turbo", hint + Vector2(0, -STICK_R * 0.8 - 16.0), 12.0, Color(1, 1, 1, 0.25 * _alpha))
 
 func _label(text: String, c: Vector2, fs: int, col: Color) -> void:
 	var font: Font = UI.title_font()

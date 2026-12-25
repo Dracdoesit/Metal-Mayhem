@@ -107,9 +107,9 @@ const PERKS := {
 	"overcharged": {"name": "OVERCHARGED CORE", "desc": "Special holds 1 charge, but for 3 s after you use it your specials and missiles hit 50% harder and wider."},
 	"salvage": {"name": "SALVAGE MAGNET", "desc": "Your kills drop armor and a missile pack."},
 	"hot_barrels": {"name": "HOT BARRELS", "desc": "2 seconds of gunfire on one car sets it on fire."},
-	"nitro": {"name": "NITRO SURGE", "desc": "Turbo refills twice as fast, rams hit 35% harder."},
+	"nitro": {"name": "NITRO SURGE", "desc": "Rams hit 35% harder."},
 	"reactive": {"name": "REACTIVE ARMOR", "desc": "A hit over 30 fires a shockwave and a 2 s shield (12 s cooldown)."},
-	"grudge": {"name": "GRUDGE MATCH", "desc": "+40% damage to your nemesis; every kill refills turbo."},
+	"grudge": {"name": "GRUDGE MATCH", "desc": "+40% damage to your nemesis."},
 }
 
 const COMBOS := [

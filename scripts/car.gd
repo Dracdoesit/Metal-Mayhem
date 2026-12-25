@@ -45,6 +45,11 @@ var flip_t := 0.0
 var stuck_t := 0.0
 var prev_vel := Vector3.ZERO
 var boosting := false
+## Turbo is switched off: the arenas are full of corners and the cars are already fast.
+## The code stays so it can come back as an option.
+const TURBO := false
+var _steer_f := 0.0          # smoothed steering for touch players
+var _touch := false
 var qturn := 0.0          # yaw left to turn in a quick 180
 # online: a puppet is another player's car, moved by their updates
 var puppet := false
@@ -318,6 +323,7 @@ func setup(k: String, player: bool, hp_mul := 1.0) -> void:
 	body_entered.connect(_on_body_entered)
 
 func _ready() -> void:
+	_touch = TouchControls.wanted()
 	engine_snd.play()
 
 func _rel_xform(n: Node3D) -> Transform3D:
@@ -450,10 +456,14 @@ func _physics_process(dt: float) -> void:
 	var hd: Dictionary = Game.handling() if is_player else Game.HANDLING.arcade
 	if is_player:
 		steer_in = clampf(steer_in, -1.0, 1.0) * clampf(float(Game.settings.get("steer_sens", 1.0)), 0.6, 1.5)
+		if _touch:
+			# a thumb on glass jitters: smooth it, so small corrections don't make the car wobble
+			_steer_f = lerpf(_steer_f, steer_in, 1.0 - exp(-dt * 7.0))
+			steer_in = _steer_f
 	if stun > 0.0:
 		steer_in += sin(Time.get_ticks_msec() * 0.02) * 0.6
 	# turbo
-	boosting = inp.boost and boost > 0.0 and frozen <= 0.0 and playing
+	boosting = TURBO and inp.boost and boost > 0.0 and frozen <= 0.0 and playing
 	if boosting:
 		boost = maxf(0.0, boost - 26.0 * dt)
 	else:
@@ -551,7 +561,13 @@ func _physics_process(dt: float) -> void:
 			# yaw assist: the car answers the wheel immediately, arcade style
 			var want_yaw = steer_in * def.steer * hd.yaw * 1.18 * clampf(absf(sf) / 8.0, 0.0, 1.0) * signf(sf if absf(sf) > 0.5 else 1.0)
 			var cur_yaw := angular_velocity.dot(up)
-			apply_torque(up * (want_yaw - cur_yaw) * mass * 2.2)
+			if _touch and is_player:
+				# touch: turn less sharply at speed, and hold the line when the stick is centred
+				want_yaw *= lerpf(1.0, 0.6, spd_ratio)
+				var calm := 1.0 - clampf(absf(steer_in) / 0.25, 0.0, 1.0)
+				apply_torque(up * (want_yaw - cur_yaw) * mass * (2.2 + 1.6 * calm))
+			else:
+				apply_torque(up * (want_yaw - cur_yaw) * mass * 2.2)
 		# anti-roll: gently pull the body upright so ramming rarely tips cars over
 		apply_torque(up.cross(Vector3.UP) * mass * float(hd.roll))
 		# downforce keeps it planted

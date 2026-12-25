@@ -49,7 +49,7 @@ func _ready() -> void:
 		Game.start_battle(car, lvl, 5)
 		if args.has("endless"):
 			Game.mode = "endless"
-		_start_match(lvl, car, [] if boss != "" else _pick_foes(3 if args.has("endless") else 5, car), boss)
+		_start_match(lvl, car, [] if boss != "" else _pick_foes(int(args.get("foes", 3 if args.has("endless") else 5)), car), boss)
 	elif args.has("mission"):
 		var mp: PackedStringArray = str(args.mission).split(":")
 		Game.mission = Missions.by_id(mp[0]) if mp[0] != "weekly" else Missions.weekly()[0]
@@ -365,12 +365,36 @@ func _process(_dt: float) -> void:
 			Input.action_press("steer_left")
 		if str(args.drive) == "boost":
 			Input.action_press("turbo")
+		if str(args.drive) == "wiggle":
+			# test: a thumb jittering a little left and right while driving straight
+			var pl: Car = match_node.player
+			var t: float = match_node.state_t
+			if t > 4.0 and t < 9.0:
+				var sgn := 1.0 if sin(t * 9.0) > 0.0 else -1.0
+				Input.action_release("steer_left")
+				Input.action_release("steer_right")
+				Input.action_press("steer_left" if sgn > 0.0 else "steer_right", 0.12)
+				_wig_yaw = maxf(_wig_yaw, absf(pl.angular_velocity.y))
+				var hd := atan2(pl.forward().x, pl.forward().z)
+				if _wig_h0 > 90.0:
+					_wig_h0 = hd
+				var rel := angle_difference(_wig_h0, hd)
+				_wig_lo = minf(_wig_lo, rel)
+				_wig_hi = maxf(_wig_hi, rel)
+			elif t >= 9.0 and _wig_yaw >= 0.0:
+				print("WIGGLE kmh=%.0f max_yaw=%.2f heading_swing=%.1fdeg" % [pl.speed() * 3.6, _wig_yaw, rad_to_deg(_wig_hi - _wig_lo)])
+				_wig_yaw = -1.0
 	if args.has("autoplay") and match_node and match_node.player and match_node.player.ai == null:
 		var a := AIDriver.new(match_node.player)
 		match_node.player.ai = a
 		match_node.ais.append(a)
 
 # ------------------------------------------------------------------ screens
+
+var _wig_yaw := 0.0
+var _wig_h0 := 99.0
+var _wig_lo := 99.0
+var _wig_hi := -99.0
 
 func _clear() -> void:
 	if screen:
@@ -1307,7 +1331,7 @@ func _controls() -> void:
 	p.add_child(v)
 	v.add_child(UI.label("CONTROLS", 56, Color(1, 0.55, 0.12), true, 8))
 	v.add_child(UI.label(Controls.text(), 21, Color(0.9, 0.88, 0.85)))
-	v.add_child(UI.label("Pick-ups glow on pads around each arena: missiles, napalm, mines, ricochet bombs,\nhealth wrenches and turbo. Your driver's special recharges over time and on every kill.", 19, Color(0.75, 0.72, 0.68)))
+	v.add_child(UI.label("Pick-ups glow on pads around each arena: missiles, napalm, mines, ricochet bombs,\nand health wrenches. Your driver's special recharges over time and on every kill.", 19, Color(0.75, 0.72, 0.68)))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 16)
 	var ck := UI.button("CHANGE KEYS", 26)

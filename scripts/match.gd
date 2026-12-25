@@ -40,6 +40,7 @@ var _intro_len := 3.6
 var _warm_done := false
 var _smooth_frames := 0
 var _warm_ms := 0
+var _item_sent := false
 var _warm_start_ms := 0
 var _warm_lbl: Label
 var mflash := {}
@@ -512,6 +513,7 @@ func _player_input() -> void:
 	# an empty item never stays selected: fall back to the machine gun
 	if not player.has_ammo(player.sel):
 		player.sel = "mg"
+	var special_was: bool = i.special
 	i.throttle = Input.get_action_strength("accelerate") - Input.get_action_strength("brake")
 	i.steer = Input.get_action_strength("steer_left") - Input.get_action_strength("steer_right")
 	i.handbrake = Input.is_action_pressed("handbrake")
@@ -526,15 +528,23 @@ func _player_input() -> void:
 		# GUN fires the machine gun while held, an item button fires that item.
 		if Game.settings.get("auto_drive", false) and i.throttle == 0.0:
 			i.throttle = 1.0
-		i.boost = touch.turbo_held
+		i.boost = false
 		i.handbrake = false
 		i.fire = playing and touch.gun_held
 		i.special = false
+		# a tapped item waits until it has actually fired (the launcher may be cooling down,
+		# or the car briefly stunned), instead of being lost
 		if touch.fire_item != "":
-			if playing and player.has_ammo(touch.fire_item):
+			if _item_sent and not special_was:
+				touch.fire_item = ""
+				_item_sent = false
+			elif playing and player.has_ammo(touch.fire_item) and touch.fire_item_age < 1.5:
 				player.sel = touch.fire_item
 				i.special = true
-			touch.fire_item = ""
+				_item_sent = true
+			else:
+				touch.fire_item = ""
+				_item_sent = false
 	# dedicated special key: fires the driver's power whatever is selected
 	if playing and Input.is_action_just_pressed("use_special") and player.sig.n >= 1 and player.sp_cd <= 0.0 and player.frozen <= 0.0:
 		var keep := player.sel
@@ -2435,7 +2445,7 @@ func hitstop(dur: float) -> void:
 			Engine.time_scale = 1.0)
 
 func drift_reward(c: Car, t: float) -> void:
-	hud.toast("DRIFT  +TURBO" if t < 2.5 else "MEGA DRIFT  +TURBO")
+	hud.toast(("DRIFT  +TURBO" if t < 2.5 else "MEGA DRIFT  +TURBO") if Car.TURBO else ("DRIFT" if t < 2.5 else "MEGA DRIFT"))
 
 func ram_callout(pl: Car, dealt: float, turbo: bool) -> void:
 	if turbo:

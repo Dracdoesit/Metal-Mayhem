@@ -166,6 +166,7 @@ func _status_panel() -> void:
 	h1.add_child(hp_num)
 	var h2 := HBoxContainer.new()
 	v.add_child(h2)
+	h2.visible = Car.TURBO
 	h2.add_child(UI.label("TURBO", 22 if _phone else 16, Color(0.85, 0.85, 0.85), _phone))
 	boost_bar = UI.bar(Color(0.25, 0.6, 1.0), 240 if _phone else 290, 16 if _phone else 12)
 	h2.add_child(boost_bar)
