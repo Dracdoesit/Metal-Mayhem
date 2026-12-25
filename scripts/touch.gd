@@ -20,8 +20,6 @@ extends Control
 var STICK_R := 90.0     # joystick radius in pixels, from the JOYSTICK SIZE setting
 const STICK_SIZES := {"small": 0.8, "medium": 1.0, "large": 1.25, "huge": 1.55}
 const STICK_SIZE_ORDER := ["small", "medium", "large", "huge"]
-const STEER_GAIN := {"low": 0.75, "normal": 1.0, "high": 1.35}
-const STEER_ORDER := ["low", "normal", "high"]
 const SIZES := {"small": 0.8, "medium": 1.0, "large": 1.22}
 const SIZE_ORDER := ["small", "medium", "large"]
 const OPACITY_ORDER := [0.35, 0.55, 0.75, 1.0]
@@ -450,8 +448,6 @@ func _apply_stick() -> void:
 				_stick_origin = _stick_pos - v * STICK_R
 	# small dead zone; steering is eased so small thumb moves are gentle
 	var sx := 0.0 if absf(v.x) < 0.12 else signf(v.x) * pow((absf(v.x) - 0.12) / 0.88, 1.3)
-	if simple:
-		sx = clampf(sx * float(STEER_GAIN.get(Game.settings.get("steer_sens", "normal"), 1.0)), -1.0, 1.0)
 	var sy := 0.0 if absf(v.y) < 0.15 else v.y
 	_act("steer_left", maxf(0.0, -sx))
 	_act("steer_right", maxf(0.0, sx))

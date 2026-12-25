@@ -511,6 +511,9 @@ func load_save() -> void:
 		if d.has("settings"):
 			for k in d.settings:
 				settings[k] = d.settings[k]
+			# the first v39 web build briefly stored STEERING as a word: back to the slider's number
+			if not (settings.get("steer_sens", 1.0) is float or settings.get("steer_sens", 1.0) is int):
+				settings.steer_sens = 1.0
 		unlocked_endings = d.get("endings", [])
 		if d.has("profile") and d.profile is Dictionary:
 			for k in d.profile:

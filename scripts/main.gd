@@ -82,6 +82,8 @@ func _ready() -> void:
 			_select("tour")
 		elif str(args.menu) == "missions":
 			_missions()
+		elif str(args.menu) == "settings":
+			_settings()
 		elif str(args.menu) == "garage":
 			_garage()
 		elif str(args.menu) == "results":
@@ -1236,18 +1238,12 @@ func _settings() -> void:
 		var drow := HBoxContainer.new()
 		drow.add_theme_constant_override("separation", 10)
 		v.add_child(drow)
-		var sst := UI.button("STEERING: " + str(s.get("steer_sens", "normal")).to_upper(), 22)
-		sst.pressed.connect(func():
-			var o: Array = TouchControls.STEER_ORDER
-			s.steer_sens = o[(o.find(s.get("steer_sens", "normal")) + 1) % o.size()]
-			Game.save()
-			_settings())
 		var sad := UI.button("AUTO-DRIVE: " + ("ON" if s.get("auto_drive", false) else "OFF"), 22)
 		sad.pressed.connect(func():
 			s.auto_drive = not s.get("auto_drive", false)
 			Game.save()
 			_settings())
-		for b in [sst, sad]:
+		for b in [sad]:
 			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			drow.add_child(b)
 	var ba := UI.button("AIM ASSIST: " + str(s.get("aim_assist", "normal")).to_upper(), 22)
