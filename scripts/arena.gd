@@ -225,7 +225,8 @@ func _environment() -> void:
 	sky_mat.set_shader_parameter("clouds", theme.clouds)
 	sky_mat.set_shader_parameter("noise_tex", MK.noise_tex())
 	sky.sky_material = sky_mat
-	sky.radiance_size = Sky.RADIANCE_SIZE_128
+	# browsers light from a fixed colour (match.gd _lighten_arena), so the sky only needs a token map
+	sky.radiance_size = Sky.RADIANCE_SIZE_32 if Game.lite() else Sky.RADIANCE_SIZE_128
 	sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY

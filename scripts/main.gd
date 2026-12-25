@@ -13,6 +13,8 @@ var args := {}
 func _ready() -> void:
 	UI.body_font()
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	if OS.has_feature("web"):
+		get_tree().node_added.connect(_note_added)
 	ui = CanvasLayer.new()
 	ui.layer = 10
 	add_child(ui)
@@ -121,9 +123,10 @@ func apply_render_scale() -> void:
 	vp.msaa_3d = Viewport.MSAA_DISABLED
 	# FXAA and FSR exist only on Forward+; the web build (Compatibility) gets bilinear and no FXAA
 	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if _forward_plus() else Viewport.SCREEN_SPACE_AA_DISABLED
-	if match_node == null:
+	if match_node == null and not (OS.has_feature("web") and TouchControls.wanted()):
 		# menus: the showroom is a small scene, so draw it at full screen resolution
-		# with proper edge smoothing
+		# with proper edge smoothing (not on phones in a browser: an iPhone screen is
+		# over 2,000 pixels wide, which is far too much for the browser's GPU budget)
 		vp.scaling_3d_scale = 1.0
 		vp.msaa_3d = Viewport.MSAA_4X if Game.settings.gfx != "low" else Viewport.MSAA_2X
 		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
@@ -306,7 +309,30 @@ func _menu_shots() -> void:
 var _worst_dt := 0.0
 var _slow_frames := 0
 
+var _trace_t := 0
+var _added := {}
+
+func _note_added(n: Node) -> void:
+	if _added.size() < 400 and (n is VisualInstance3D):
+		var k := n.get_class() + ":" + str(n.name).left(14)
+		_added[k] = int(_added.get(k, 0)) + 1
+
+func _added_desc() -> String:
+	var ks := _added.keys()
+	ks.sort_custom(func(a, b): return _added[a] > _added[b])
+	var out := []
+	for k in ks.slice(0, 14):
+		out.append("%s x%d" % [k, _added[k]])
+	return ", ".join(out)
+
 func _process(_dt: float) -> void:
+	if OS.has_feature("web"):
+		# browser stalls show up in the console with the frame they happened on
+		var now := Time.get_ticks_msec()
+		if now - _trace_t > 500:
+			print("STALL frame=%d gap=%dms t=%.1fs objs=%d draws=%d new=%s" % [Engine.get_process_frames(), now - _trace_t, now / 1000.0, Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), _added_desc()])
+		_added.clear()
+		_trace_t = now
 	_worst_dt = maxf(_worst_dt, _dt)
 	_dynamic_resolution(_dt)
 	if _dt > 1.0 / 40.0:

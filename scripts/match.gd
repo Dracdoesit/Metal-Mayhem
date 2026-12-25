@@ -37,6 +37,9 @@ var _cam_yaw := 0.0
 var _cam_pos := Vector3.ZERO
 var _look_back := false
 var _intro_len := 3.6
+var _warm_done := false
+var _smooth_frames := 0
+var _warm_lbl: Label
 var mflash := {}
 var streak := 0
 var streak_t := 0.0
@@ -135,6 +138,19 @@ func setup(lvl: String, player_key: String, foe_keys: Array, boss_key := "") -> 
 	cam = Camera3D.new()
 	cam.fov = 70.0
 	cam.far = 900.0
+	if Game.lite() and TouchControls.wanted():
+		# phones in a browser: draw out to 300 m and fade the distance into haze, which
+		# about halves what each frame has to draw in the big city maps
+		cam.far = 300.0
+		var env: Environment = arena.env
+		env.fog_enabled = true
+		env.fog_mode = Environment.FOG_MODE_DEPTH
+		env.fog_depth_begin = 150.0
+		env.fog_depth_end = 295.0
+		env.fog_density = 1.0
+		env.fog_sky_affect = 0.0
+		env.fog_aerial_perspective = 0.0
+		env.fog_light_color = arena.theme.fog
 	cam.near = 0.1
 	add_child(cam)
 	cam.current = true
@@ -213,7 +229,8 @@ func _prewarm() -> void:
 		e.global_position = p
 		get_tree().create_timer(0.5, false).timeout.connect(e.queue_free)
 	make_fire(p, 3.0, 0.5, player)
-	# keep every car body loaded so reinforcements appear without a hitch
+	# keep every car body loaded so reinforcements appear without a hitch (in a browser this
+	# happens behind GET READY)
 	for f in DirAccess.get_files_at(CarModels.MODEL_DIR):
 		if f.ends_with(".glb") or f.ends_with(".glb.remap"):
 			_model_cache.append(load(CarModels.MODEL_DIR + f.trim_suffix(".remap")))
@@ -282,6 +299,24 @@ func _process(dt: float) -> void:
 		cur = lerpf(cur, amt, clampf(dt * 4.0, 0.0, 1.0))
 		_blur.material.set_shader_parameter("amount", cur)
 		_blur.visible = cur > 0.02
+	# browsers (Safari above all) stall for seconds the first time each effect is drawn.
+	# The intro holds before its countdown until frames come back smooth, so the stalls
+	# happen behind "GET READY" instead of in the fight (at most 45 s).
+	if state == "intro" and Game.lite() and not _warm_done:
+		_smooth_frames = _smooth_frames + 1 if dt < 0.12 else 0
+		if state_t > 1.2 and (_smooth_frames >= 20 or state_t > 45.0):
+			_warm_done = true
+			_intro_len = state_t + 3.0
+			print("WARM done at %.1fs" % state_t)
+			if _warm_lbl:
+				_warm_lbl.queue_free()
+		elif state_t > 0.6 and _warm_lbl == null:
+			_warm_lbl = UI.label("GET READY", 44, Color(1, 0.8, 0.3), true, 8)
+			_warm_lbl.set_anchors_preset(Control.PRESET_CENTER)
+			_warm_lbl.grow_horizontal = Control.GROW_DIRECTION_BOTH
+			_warm_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			hud.add_child(_warm_lbl)
+		_intro_len = maxf(_intro_len, state_t + 3.0)
 	if state == "intro" and state_t > _intro_len:
 		state = "play"
 		hud.big("FIGHT!", 1.0)
