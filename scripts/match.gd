@@ -556,7 +556,13 @@ func _update_camera(dt: float) -> void:
 		var a := t.heading() + PI + (1.0 - e) * 2.6
 		var dist := lerpf(70.0, t.def.get("cam_dist", 10.0), e)
 		var h := lerpf(45.0, t.def.get("cam_h", 4.0), e)
-		cam.global_position = t.global_position + Vector3(sin(a) * dist, h, cos(a) * dist)
+		var want := t.global_position + Vector3(sin(a) * dist, h, cos(a) * dist)
+		# the sweep passes over the city, so keep it out of buildings on the way down
+		var q := PhysicsRayQueryParameters3D.create(t.global_position + Vector3(0, 2.0, 0), want, 1)
+		var hit := get_world_3d().direct_space_state.intersect_ray(q)
+		if hit:
+			want = hit.position + (t.global_position - want).normalized() * 0.6 + Vector3(0, 0.6, 0)
+		cam.global_position = want
 		cam.look_at(t.global_position + Vector3(0, 1.5, 0), Vector3.UP)
 		_cam_yaw = t.heading()
 		_cam_pos = cam.global_position
