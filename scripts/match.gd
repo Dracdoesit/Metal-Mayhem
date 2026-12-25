@@ -39,6 +39,7 @@ var _look_back := false
 var _intro_len := 3.6
 var _warm_done := false
 var _smooth_frames := 0
+var _warm_ms := 0
 var _warm_lbl: Label
 var mflash := {}
 var streak := 0
@@ -301,10 +302,14 @@ func _process(dt: float) -> void:
 		_blur.visible = cur > 0.02
 	# browsers (Safari above all) stall for seconds the first time each effect is drawn.
 	# The intro holds before its countdown until frames come back smooth, so the stalls
-	# happen behind "GET READY" instead of in the fight (at most 45 s).
+	# happen behind "GET READY" instead of in the fight (at most 20 s).
 	if state == "intro" and Game.lite() and not _warm_done:
-		_smooth_frames = _smooth_frames + 1 if dt < 0.12 else 0
-		if state_t > 1.2 and (_smooth_frames >= 20 or state_t > 45.0):
+		# measured on the wall clock: the engine caps a frame's delta, so a 10 s stall
+		# would otherwise look like a smooth frame
+		var now_ms := Time.get_ticks_msec()
+		_smooth_frames = _smooth_frames + 1 if now_ms - _warm_ms < 120 else 0
+		_warm_ms = now_ms
+		if state_t > 1.2 and (_smooth_frames >= 20 or state_t > 20.0):
 			_warm_done = true
 			_intro_len = state_t + 3.0
 			print("WARM done at %.1fs" % state_t)
@@ -384,7 +389,7 @@ func _lighten_arena() -> void:
 			for g in body.find_children("*", "GeometryInstance3D", true, false):
 				(g as GeometryInstance3D).visibility_range_end = 90.0
 				near += 1
-	print("LITE merged=%d lamps_off=%d near_only=%d" % [Batch.merge(arena, keep, arena.sun == null or arena.sun.shadow_enabled), lamps, near])
+	print("LITE merged=%d groups=%d lamps_off=%d near_only=%d" % [Batch.merge(arena, keep, arena.sun == null or arena.sun.shadow_enabled), Batch.groups_made, lamps, near])
 
 ## Power crates: every 50 s (first at 30 s) a crate lands at the pad nearest the arena
 ## centre: full special, 2 power missiles and half armor back. A light beacon marks it.
@@ -513,10 +518,11 @@ func _player_input() -> void:
 	i.fire = playing and held and player.sel == "mg"
 	i.special = playing and Input.is_action_just_pressed("fire_gun") and player.sel != "mg"
 	if touch and touch.simple:
-		# phone layout: the car drives itself and the thumb only steers; BRAKE slows and
-		# reverses. GUN fires the machine gun while held, an item button fires that item.
-		i.throttle = -1.0 if touch.brake_held else 1.0
-		i.steer = -touch.steer
+		# phone layout: the joystick drives (throttle and steer come through the input
+		# actions above). AUTO-DRIVE in Settings keeps the car rolling when the stick is let go.
+		# GUN fires the machine gun while held, an item button fires that item.
+		if Game.settings.get("auto_drive", false) and i.throttle == 0.0:
+			i.throttle = 1.0
 		i.boost = touch.turbo_held
 		i.handbrake = false
 		i.fire = playing and touch.gun_held

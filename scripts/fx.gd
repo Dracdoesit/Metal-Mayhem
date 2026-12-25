@@ -379,6 +379,7 @@ static func particles(kind: String, amount: int, lifetime: float, blend: String,
 	if OS.has_environment("MM_TRACE"):
 		print("FXT f=", Engine.get_process_frames(), " ", kind)
 	p.process_material = pmat(kind)
+	p.set_meta("pool", "%s|%d|%.2f|%s|%.2f|%.2f" % [kind, amount, lifetime, blend, quad, energy])
 	p.amount = amount
 	p.lifetime = lifetime
 	p.one_shot = one_shot
@@ -391,11 +392,38 @@ static func particles(kind: String, amount: int, lifetime: float, blend: String,
 	p.draw_pass_1 = q
 	return p
 
+var _pool := {}   # one-shot emitters kept for reuse in browsers: key -> idle emitters
+
 func _oneshot(p: GPUParticles3D, pos: Vector3, life: float) -> void:
-	add_child(p)
+	if not Game.lite():
+		add_child(p)
+		p.global_position = pos
+		p.emitting = true
+		get_tree().create_timer(life + 0.5, false).timeout.connect(p.queue_free)
+		return
+	# Browsers (Safari above all) stall each time a new particle system is first drawn, so
+	# finished one-shot effects go back to a pool and are restarted instead of made again.
+	var key: String = p.get_meta("pool", "")
+	var dp := p.draw_pass_1
+	key += "|" + dp.get_class()
+	if dp is QuadMesh:
+		key += "|" + str((dp as QuadMesh).size)
+	var idle: Array = _pool.get(key, [])
+	if not idle.is_empty():
+		p.free()
+		p = idle.pop_back()
+		p.visible = true
+	else:
+		add_child(p)
 	p.global_position = pos
-	p.emitting = true
-	get_tree().create_timer(life + 0.5, false).timeout.connect(p.queue_free)
+	p.restart()
+	get_tree().create_timer(life + 0.5, false).timeout.connect(func():
+		if is_instance_valid(p):
+			p.emitting = false
+			p.visible = false
+			if not _pool.has(key):
+				_pool[key] = []
+			_pool[key].append(p))
 
 func flash(pos: Vector3, color: Color, energy := 8.0, rng := 18.0, dur := 0.35) -> void:
 	# in a browser every lit object is drawn once more per light, so flashes are skipped there
@@ -419,7 +447,7 @@ func explosion(pos: Vector3, size := 1.0, color := Color(1.0, 0.55, 0.2)) -> voi
 		var sm := particles("smoke_big", int(8 * size) + 4, 3.2, "mix", tex_puff(), 1.5 * size, true)
 		_oneshot(sm, pos + Vector3(0, 0.6, 0), 3.2)
 	sparks(pos, int(40 * size))
-	if size >= 1.0:
+	if size >= 1.0 and not Game.lite():
 		var db := particles("debris", int(10 * size), 2.2, "mix", tex_soft(), 0.4, true)
 		var bm := BoxMesh.new()
 		bm.size = Vector3(0.5, 0.25, 0.4)
@@ -530,6 +558,8 @@ func shockwave(pos: Vector3, radius: float, color: Color) -> void:
 	tw.chain().tween_callback(mi.queue_free)
 
 func scorch(pos: Vector3, size: float) -> void:
+	if Game.lite():
+		return
 	if _scorch == null:
 		_scorch = load("res://textures/scorch.png")
 	var d := Decal.new()

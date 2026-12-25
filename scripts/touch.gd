@@ -10,13 +10,18 @@ extends Control
 ## Buttons are drawn as icons. Size and opacity come from Settings.
 ##
 ## PHONE layout (the default, "simple" in the save file), designed for a phone held sideways:
-##   left thumb:  the car drives itself. Slide on the steering bar to turn (relative to where the
-##                thumb lands), BRAKE slows down and reverses, TURBO boosts.
+##   left thumb:  a big joystick: up drives, down brakes and reverses, sideways steers. Its size,
+##                floating or fixed position, steering strength and auto-drive are in Settings.
+##                TURBO sits beside it.
 ##   right thumb: hold GUN for the machine gun (it locks on), tap an item button to fire that
 ##                item straight away (no selecting), the bolt is the special.
 ## Nothing sits in the middle of the screen. The full layout above is "advanced" in Settings.
 
-const STICK_R := 90.0
+var STICK_R := 90.0     # joystick radius in pixels, from the JOYSTICK SIZE setting
+const STICK_SIZES := {"small": 0.8, "medium": 1.0, "large": 1.25, "huge": 1.55}
+const STICK_SIZE_ORDER := ["small", "medium", "large", "huge"]
+const STEER_GAIN := {"low": 0.75, "normal": 1.0, "high": 1.35}
+const STEER_ORDER := ["low", "normal", "high"]
 const SIZES := {"small": 0.8, "medium": 1.0, "large": 1.22}
 const SIZE_ORDER := ["small", "medium", "large"]
 const OPACITY_ORDER := [0.35, 0.55, 0.75, 1.0]
@@ -40,7 +45,7 @@ var _turbo_on := false
 ## First-match guide (simple layout): one hint at a time, each cleared by doing it or after a
 ## while, so it never holds anyone up. Shown until finished once.
 const GUIDE := [
-	{"id": "drive", "text": "The car drives itself.\nSlide here to steer", "max": 14.0},
+	{"id": "drive", "text": "Joystick: push up to drive,\nsideways to steer", "max": 14.0},
 	{"id": "fire", "text": "Hold GUN to shoot", "max": 12.0},
 	{"id": "items", "text": "Tap an item to fire it", "max": 12.0},
 	{"id": "turbo", "text": "TURBO for a burst of speed", "max": 9.0},
@@ -52,15 +57,12 @@ var _drive_t := 0.0
 var _did := {}              # guide ids the player has done
 
 ## Phone layout state, read by the match each frame.
-var steer := 0.0            # -1 full left .. 1 full right
 var gun_held := false
 var brake_held := false
 var turbo_held := false
 var fire_item := ""         # an item tapped this frame, cleared by the match once fired
-var _steer_id := -1
 var _steer_x0 := 0.0
 var _items: Array = []      # item buttons: {w, centre, r, id}
-var _bar := Rect2()         # the steering bar
 
 var _stick_id := -1
 var _stick_origin := Vector2.ZERO
@@ -102,15 +104,16 @@ func _layout() -> void:
 	_alpha = float(Game.settings.get("touch_alpha", 0.55))
 	simple = Game.settings.get("touch_layout", "simple") == "simple"
 	_u = clampf(minf(s.x, s.y) / 11.0, 50.0, 80.0) * mul
+	# the stick scales with the screen and its own size setting, not with the buttons
+	var base_u := clampf(minf(s.x, s.y) / 11.0, 50.0, 80.0)
+	STICK_R = base_u * 1.5 * float(STICK_SIZES.get(Game.settings.get("stick_size", "large"), 1.25))
 	var u := _u
 	if simple:
 		var g := _gun_centre()
-		_bar = Rect2(u * 0.5, s.y - u * 1.95, u * 4.8, u * 1.3)
 		_buttons = [
 			{"action": "gun", "icon": "fire", "label": "GUN", "centre": g, "r": u * 1.25, "col": Color(1.0, 0.5, 0.2)},
 			{"action": "use_special", "icon": "special", "label": "SPECIAL", "centre": g + Vector2(u * 0.85, -u * 2.5), "r": u * 0.65, "col": Color(1.0, 0.82, 0.2)},
-			{"action": "brake", "icon": "brake", "label": "BRAKE", "centre": Vector2(u * 1.2, s.y - u * 3.25), "r": u * 0.7, "col": Color(1.0, 0.42, 0.35)},
-			{"action": "turbo", "icon": "turbo", "label": "TURBO", "centre": Vector2(u * 4.4, s.y - u * 3.25), "r": u * 0.7, "col": Color(0.35, 0.65, 1.0)},
+			{"action": "turbo", "icon": "turbo", "label": "TURBO", "centre": stick_home() + Vector2(STICK_R * 0.15, -STICK_R - u * 1.0), "r": u * 0.7, "col": Color(0.35, 0.65, 1.0)},
 			{"action": "pause", "icon": "pause", "centre": Vector2(s.x * 0.66, u * 0.5), "r": u * 0.34, "col": Color(0.9, 0.9, 0.9)},
 		]
 		for b in _buttons:
@@ -128,6 +131,13 @@ func _layout() -> void:
 	for b in _buttons:
 		b["id"] = -1
 	queue_redraw()
+
+## Where the joystick rests (and where it stays when the FIXED setting is on).
+func stick_home() -> Vector2:
+	return Vector2(STICK_R + 28.0, size.y - STICK_R - 28.0)
+
+func _stick_fixed() -> bool:
+	return simple and Game.settings.get("stick_mode", "floating") == "fixed"
 
 func _gun_centre() -> Vector2:
 	return Vector2(size.x - _u * 1.7, size.y - _u * 1.6)
@@ -163,7 +173,7 @@ func _guide_tick(dt: float) -> void:
 			return
 		_guide = 0
 		_guide_t = 0.0
-	if _stick_id != -1 or _steer_id != -1:
+	if _stick_id != -1:
 		_drive_t += dt
 	if _drive_t > 1.5:
 		_did["drive"] = true
@@ -186,7 +196,7 @@ func _guide_target() -> Array:
 	var id: String = GUIDE[_guide].id
 	match id:
 		"drive" when simple:
-			return [_bar.get_center(), _bar.size.x * 0.55]
+			return [_stick_origin if _stick_id != -1 else stick_home(), STICK_R]
 		"items":
 			if not _items.is_empty():
 				return [_items[0].centre, _items[0].r]
@@ -289,9 +299,7 @@ func _input(e: InputEvent) -> void:
 			_touch_up(t)
 	elif e is InputEventScreenDrag:
 		var d := e as InputEventScreenDrag
-		if simple and d.index == _steer_id:
-			_steer_to(d.position.x)
-		elif d.index == _stick_id:
+		if d.index == _stick_id:
 			_stick_pos = d.position
 			_apply_stick()
 		elif _wheel_open and d.index == _wheel_id:
@@ -325,11 +333,13 @@ func _touch_down(t: InputEventScreenTouch) -> void:
 				_did["items"] = true
 				get_viewport().set_input_as_handled()
 				return
-		# anywhere else low on the left half steers, measured from where the thumb lands
-		if t.position.x < size.x * 0.5 and t.position.y > size.y * 0.3 and _steer_id == -1:
-			_steer_id = t.index
-			_steer_x0 = t.position.x
-			_steer_to(t.position.x)
+		# anywhere else on the left half is the joystick: it appears under the thumb, or stays
+		# at its home spot when FIXED is chosen in Settings
+		if t.position.x < size.x * 0.5 and t.position.y > size.y * 0.22 and _stick_id == -1:
+			_stick_id = t.index
+			_stick_origin = stick_home() if _stick_fixed() else t.position
+			_stick_pos = t.position
+			_apply_stick()
 		return
 	# the HUD weapon bar: tap an icon to pick that weapon
 	var w := _weapon_at(t.position)
@@ -361,9 +371,6 @@ func _touch_up(t: InputEventScreenTouch) -> void:
 	for it in _items:
 		if it.id == t.index:
 			it.id = -1
-	if t.index == _steer_id:
-		_steer_id = -1
-		steer = 0.0
 	if t.index == _stick_id:
 		_stick_id = -1
 		_apply_stick()
@@ -408,12 +415,6 @@ func _tap_action(action: String) -> void:
 	up.pressed = false
 	Input.parse_input_event(up)
 
-func _steer_to(x: float) -> void:
-	# a full lock is a thumb's width and a half from where it landed; a small dead zone,
-	# then eased so small moves are gentle
-	var v := clampf((x - _steer_x0) / (_u * 1.5), -1.0, 1.0)
-	steer = 0.0 if absf(v) < 0.08 else signf(v) * pow((absf(v) - 0.08) / 0.92, 1.25)
-
 func _press(action: String, on: bool) -> void:
 	if action == "gun":
 		gun_held = on
@@ -445,9 +446,12 @@ func _apply_stick() -> void:
 		v = (_stick_pos - _stick_origin) / STICK_R
 		if v.length() > 1.0:
 			v = v.normalized()
-			_stick_origin = _stick_pos - v * STICK_R
+			if not _stick_fixed():
+				_stick_origin = _stick_pos - v * STICK_R
 	# small dead zone; steering is eased so small thumb moves are gentle
 	var sx := 0.0 if absf(v.x) < 0.12 else signf(v.x) * pow((absf(v.x) - 0.12) / 0.88, 1.3)
+	if simple:
+		sx = clampf(sx * float(STEER_GAIN.get(Game.settings.get("steer_sens", "normal"), 1.0)), -1.0, 1.0)
 	var sy := 0.0 if absf(v.y) < 0.15 else v.y
 	_act("steer_left", maxf(0.0, -sx))
 	_act("steer_right", maxf(0.0, sx))
@@ -535,26 +539,20 @@ func _label(text: String, c: Vector2, fs: int, col: Color) -> void:
 func _draw_phone() -> void:
 	var p := _player()
 	var a := maxf(_alpha, 0.85)
-	# steering bar: a track with arrows and a knob that follows the thumb
-	var r := _bar.size.y * 0.5
-	var ends := [_bar.position + Vector2(r, r), _bar.end - Vector2(r, r)]
-	var on := _steer_id != -1
-	draw_rect(Rect2(ends[0].x, _bar.position.y, ends[1].x - ends[0].x, _bar.size.y), Color(0.05, 0.05, 0.06, (0.5 if on else 0.35) * a))
-	draw_circle(ends[0], r, Color(0.05, 0.05, 0.06, (0.5 if on else 0.35) * a))
-	draw_circle(ends[1], r, Color(0.05, 0.05, 0.06, (0.5 if on else 0.35) * a))
-	var oc := Color(1, 1, 1, 0.75 * a)
-	draw_arc(ends[0], r, PI / 2, PI * 1.5, 24, oc, 2.5, true)
-	draw_arc(ends[1], r, -PI / 2, PI / 2, 24, oc, 2.5, true)
-	draw_line(Vector2(ends[0].x, _bar.position.y), Vector2(ends[1].x, _bar.position.y), oc, 2.5, true)
-	draw_line(Vector2(ends[0].x, _bar.end.y), Vector2(ends[1].x, _bar.end.y), oc, 2.5, true)
-	for k in 2:
-		var sx := -1.0 if k == 0 else 1.0
-		var ac: Vector2 = ends[k] + Vector2(sx * r * 0.1, 0)
-		var lit := (steer < -0.1 and k == 0) or (steer > 0.1 and k == 1)
-		draw_colored_polygon(PackedVector2Array([ac + Vector2(sx * r * 0.45, 0), ac + Vector2(-sx * r * 0.25, -r * 0.42), ac + Vector2(-sx * r * 0.25, r * 0.42)]),
-			Color(1, 0.8, 0.3, 0.95) if lit else Color(1, 1, 1, 0.8 * a))
-	var knob := _bar.get_center() + Vector2(steer * (ends[1].x - ends[0].x) * 0.5, 0)
-	draw_circle(knob, r * 0.82, Color(1, 1, 1, (0.9 if on else 0.6) * a))
+	# the joystick: a big ring with a knob; it rests at its home spot until touched
+	var on := _stick_id != -1
+	var sc: Vector2 = _stick_origin if on else stick_home()
+	draw_circle(sc, STICK_R, Color(0.05, 0.05, 0.06, (0.42 if on else 0.3) * a))
+	draw_arc(sc, STICK_R, 0, TAU, 64, Color(1, 1, 1, (0.8 if on else 0.6) * a), 3.0, true)
+	for k in 4:
+		var dir := Vector2.from_angle(-PI / 2 + k * PI / 2)
+		var tip: Vector2 = sc + dir * STICK_R * 0.8
+		var side := dir.orthogonal() * STICK_R * 0.09
+		draw_colored_polygon(PackedVector2Array([tip + dir * STICK_R * 0.1, tip - dir * STICK_R * 0.06 + side, tip - dir * STICK_R * 0.06 - side]), Color(1, 1, 1, 0.55 * a))
+	var knob: Vector2 = _stick_pos if on else sc
+	if on and knob.distance_to(sc) > STICK_R:
+		knob = sc + (knob - sc).normalized() * STICK_R
+	draw_circle(knob, STICK_R * 0.42, Color(1, 1, 1, (0.85 if on else 0.55) * a))
 	# round buttons with an icon and a word
 	for b in _buttons:
 		var held: bool = b.id != -1
