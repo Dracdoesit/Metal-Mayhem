@@ -280,13 +280,31 @@ func _sim_log() -> void:
 			print("DRIVE t=%d radius=%.1f kmh=%.0f fwd=%.1f up=%.2f contacts=%d ef=%.0f pos=%s" % [t, m.player.fwd_speed() / maxf(absf(m.player.angular_velocity.y), 0.01), m.player.speed() * 3.6, m.player.fwd_speed(), m.player.global_basis.y.y, m.player.wheel_nodes.filter(func(w): return w.is_in_contact()).size(), m.player.engine_force, m.player.global_position])
 		if m.boss and OS.has_environment("MM_DEBUG"):
 			print("BOSSDBG ts=", Engine.time_scale, " bpos=", m.boss.global_position.snappedf(0.1), " bup=", snappedf(m.boss.global_basis.y.y, 0.01), " bspd=", snappedf(m.boss.fwd_speed(), 0.1), " thr=", m.boss.inp.throttle, " st=", snappedf(m.boss.inp.steer, 0.1), " ppos=", m.player.global_position.snappedf(0.1), " pai=", m.player.ai.state if m.player.ai else "")
-		if args.has("census") and t == 5.0:
+		if args.has("census") and (t == 5.0 or t == 15.0):
 			var cnt := {}
 			var stack: Array[Node] = [m]
 			while stack.size() > 0:
 				var nd: Node = stack.pop_back()
 				stack.append_array(nd.get_children())
 				var k := nd.get_class()
+				if args.get("census") == "view":
+					if not (nd is GeometryInstance3D) or not (nd as Node3D).is_visible_in_tree():
+						continue
+					var cam: Camera3D = m.get("cam")
+					var dv: Vector3 = (nd as Node3D).global_position - cam.global_position
+					if dv.length() > cam.far or dv.normalized().dot(-cam.global_basis.z) < 0.3:
+						continue
+					var top: Node = nd
+					var sub: Node = nd
+					while top.get_parent() != m and top.get_parent() != null:
+						sub = top
+						top = top.get_parent()
+					k += "<" + sub.get_class() + ":" + str(sub.name).left(14) + (":scr" if sub.get_script() else "")
+					var vr: float = (nd as GeometryInstance3D).visibility_range_end
+					if vr > 0.0 and dv.length() > vr:
+						continue
+					cnt[top.get_class() + ":" + str(top.name).left(10) + ">" + k] = cnt.get(top.get_class() + ":" + str(top.name).left(10) + ">" + k, 0) + 1
+					continue
 				if nd is MeshInstance3D:
 					k += ":" + str(nd.get_parent().name).left(12) + (":sh" if nd.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF else "")
 				if nd is Light3D:
@@ -1174,7 +1192,7 @@ func _settings() -> void:
 			s.touch_size = o[(o.find(s.get("touch_size", "medium")) + 1) % o.size()]
 			Game.save()
 			_settings())
-		var tly := UI.button("TOUCH LAYOUT: " + ("PHONE (car drives itself: steer, GUN, tap items)" if s.get("touch_layout", "simple") == "simple" else "ADVANCED (every control on screen)"), 22)
+		var tly := UI.button("TOUCH LAYOUT: " + ("PHONE (joystick, GUN, tap items)" if s.get("touch_layout", "simple") == "simple" else "ADVANCED (every control on screen)"), 22)
 		tly.pressed.connect(func():
 			s.touch_layout = "advanced" if s.get("touch_layout", "simple") == "simple" else "simple"
 			Game.save()
@@ -1197,6 +1215,41 @@ func _settings() -> void:
 			_settings())
 		tal.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		trow.add_child(tal)
+		# joystick: size, floating or fixed, steering strength, auto-drive
+		var srow := HBoxContainer.new()
+		srow.add_theme_constant_override("separation", 10)
+		v.add_child(srow)
+		var ssz := UI.button("JOYSTICK SIZE: " + str(s.get("stick_size", "large")).to_upper(), 22)
+		ssz.pressed.connect(func():
+			var o: Array = TouchControls.STICK_SIZE_ORDER
+			s.stick_size = o[(o.find(s.get("stick_size", "large")) + 1) % o.size()]
+			Game.save()
+			_settings())
+		var smd := UI.button("JOYSTICK: " + ("FIXED" if s.get("stick_mode", "floating") == "fixed" else "FOLLOWS THUMB"), 22)
+		smd.pressed.connect(func():
+			s.stick_mode = "floating" if s.get("stick_mode", "floating") == "fixed" else "fixed"
+			Game.save()
+			_settings())
+		for b in [ssz, smd]:
+			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			srow.add_child(b)
+		var drow := HBoxContainer.new()
+		drow.add_theme_constant_override("separation", 10)
+		v.add_child(drow)
+		var sst := UI.button("STEERING: " + str(s.get("steer_sens", "normal")).to_upper(), 22)
+		sst.pressed.connect(func():
+			var o: Array = TouchControls.STEER_ORDER
+			s.steer_sens = o[(o.find(s.get("steer_sens", "normal")) + 1) % o.size()]
+			Game.save()
+			_settings())
+		var sad := UI.button("AUTO-DRIVE: " + ("ON" if s.get("auto_drive", false) else "OFF"), 22)
+		sad.pressed.connect(func():
+			s.auto_drive = not s.get("auto_drive", false)
+			Game.save()
+			_settings())
+		for b in [sst, sad]:
+			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			drow.add_child(b)
 	var ba := UI.button("AIM ASSIST: " + str(s.get("aim_assist", "normal")).to_upper(), 22)
 	ba.pressed.connect(func():
 		var o: Array = Game.AIM_ORDER
