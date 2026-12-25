@@ -395,7 +395,7 @@ static func particles(kind: String, amount: int, lifetime: float, blend: String,
 var _pool := {}   # one-shot emitters kept for reuse in browsers: key -> idle emitters
 
 func _oneshot(p: GPUParticles3D, pos: Vector3, life: float) -> void:
-	if not Game.lite():
+	if not Game.web_batch():
 		add_child(p)
 		p.global_position = pos
 		p.emitting = true

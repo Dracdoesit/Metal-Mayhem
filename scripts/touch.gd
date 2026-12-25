@@ -59,6 +59,12 @@ var brake_held := false
 var turbo_held := false
 var fire_item := ""         # an item tapped, kept until the match has fired it (or 1.5 s)
 var fire_item_age := 0.0
+var _item_queue: Array = []
+
+## The match calls this once the current item has fired (or given up): the next one waits.
+func next_item() -> void:
+	fire_item = "" if _item_queue.is_empty() else _item_queue.pop_front()
+	fire_item_age = 0.0
 var _steer_x0 := 0.0
 var _items: Array = []      # item buttons: {w, centre, r, id}
 
@@ -331,8 +337,12 @@ func _touch_down(t: InputEventScreenTouch) -> void:
 		for it in _items:
 			if it.id == -1 and t.position.distance_to(it.centre) < it.r * 1.1:
 				it.id = t.index
-				fire_item = it.w
-				fire_item_age = 0.0
+				# a second item tapped before the first has fired waits its turn
+				if fire_item == "":
+					fire_item = it.w
+					fire_item_age = 0.0
+				elif _item_queue.size() < 3:
+					_item_queue.append(it.w)
 				_did["items"] = true
 				get_viewport().set_input_as_handled()
 				return

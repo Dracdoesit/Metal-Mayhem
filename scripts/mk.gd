@@ -91,9 +91,14 @@ static func photo(name: String, tint := Color.WHITE, scale := 0.25, opts := {}) 
 	if _mat_cache.has(key):
 		return _mat_cache[key]
 	var base := "res://assets/textures/" + name
+	# the desktop app uses full-size photos; browser builds ship the small ones (fast download)
+	var diff := base + "_diff.jpg"
+	var hd := "res://assets/textures_hd/" + name + "_diff.jpg"
+	if not OS.has_feature("web") and ResourceLoader.exists(hd):
+		diff = hd
 	var m := ShaderMaterial.new()
 	m.shader = _photo_shader
-	m.set_shader_parameter("albedo_tex", load(base + "_diff.jpg"))
+	m.set_shader_parameter("albedo_tex", load(diff))
 	m.set_shader_parameter("normal_tex", load(base + "_nor.jpg"))
 	m.set_shader_parameter("arm_tex", load(base + "_arm.jpg"))
 	m.set_shader_parameter("noise_tex", noise_tex())

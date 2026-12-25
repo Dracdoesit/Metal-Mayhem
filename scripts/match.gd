@@ -308,7 +308,7 @@ func _process(dt: float) -> void:
 	# browsers (Safari above all) stall for seconds the first time each effect is drawn.
 	# The intro holds before its countdown until frames come back smooth, so the stalls
 	# happen behind "GET READY" instead of in the fight (at most 12 s of real time).
-	if state == "intro" and Game.lite() and not _warm_done:
+	if state == "intro" and Game.web_batch() and not _warm_done:
 		# measured on the wall clock: the engine caps a frame's delta, so a 10 s stall
 		# would otherwise look like a smooth frame
 		var now_ms := Time.get_ticks_msec()
@@ -366,6 +366,12 @@ func _lighten_arena() -> void:
 		keep.append_array([p.node, p.item, p.light])
 	for b in arena.balls:
 		keep.append_array([b.body, b.chain])
+	if Game.lite():
+		_phone_trim()
+	print("LITE merged=%d groups=%d" % [Batch.merge(arena, keep, arena.sun == null or arena.sun.shadow_enabled), Batch.groups_made])
+
+## Phones only: street lamps off, no bloom, fixed ambient light, small things drawn near only.
+func _phone_trim() -> void:
 	var lamps := 0
 	for l in arena.find_children("*", "Light3D", true, false):
 		if l is OmniLight3D or l is SpotLight3D:
@@ -396,7 +402,7 @@ func _lighten_arena() -> void:
 			for g in body.find_children("*", "GeometryInstance3D", true, false):
 				(g as GeometryInstance3D).visibility_range_end = 90.0
 				near += 1
-	print("LITE merged=%d groups=%d lamps_off=%d near_only=%d" % [Batch.merge(arena, keep, arena.sun == null or arena.sun.shadow_enabled), Batch.groups_made, lamps, near])
+	print("PHONE lamps_off=%d near_only=%d" % [lamps, near])
 
 ## Power crates: every 50 s (first at 30 s) a crate lands at the pad nearest the arena
 ## centre: full special, 2 power missiles and half armor back. A light beacon marks it.
@@ -539,15 +545,16 @@ func _player_input() -> void:
 		# or the car briefly stunned), instead of being lost
 		if touch.fire_item != "":
 			if _item_sent and not special_was:
-				touch.fire_item = ""
+				touch.next_item()
 				_item_sent = false
-			elif playing and player.has_ammo(touch.fire_item) and touch.fire_item_age < 1.5:
-				player.sel = touch.fire_item
-				i.special = true
-				_item_sent = true
-			else:
-				touch.fire_item = ""
-				_item_sent = false
+			if touch.fire_item != "":
+				if playing and player.has_ammo(touch.fire_item) and touch.fire_item_age < 1.5:
+					player.sel = touch.fire_item
+					i.special = true
+					_item_sent = true
+				else:
+					touch.next_item()
+					_item_sent = false
 	# dedicated special key: fires the driver's power whatever is selected
 	if playing and Input.is_action_just_pressed("use_special") and player.sig.n >= 1 and player.sp_cd <= 0.0 and player.frozen <= 0.0:
 		var keep := player.sel

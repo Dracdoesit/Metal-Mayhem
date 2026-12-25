@@ -27,7 +27,7 @@ const GFX_TARGET := {"low": 720, "medium": 1080, "high": 1440, "ultra": 2160}
 const GFX_ORDER := ["low", "medium", "high", "ultra"]
 
 ## High and Ultra turn on the costly effects (volumetric fog, spot shadows, big shadow maps).
-const BUILD := "v41"
+const BUILD := "v42"
 const FEEDBACK_HOME := "github.com/Dracdoesit/Metal-Mayhem/issues"
 
 ## Opens a new GitHub issue for playtest feedback, pre-filled with the build, device type and
@@ -57,7 +57,15 @@ func open_feedback(where: String) -> void:
 
 ## Browser builds draw with WebGL, where each draw call and each extra light pass costs far
 ## more than on a desktop GPU: scenery is merged, positional lights and phone shadows go.
+## The light mode for browsers: lamps, flashes, debris and scorch marks off, scenery merged.
+## Measured in v42: desktop Chrome on an M-series Mac ran the full arena at about 5 fps in
+## WebGL, so browsers stay light. The desktop app is the detailed version.
 func lite() -> bool:
+	return OS.has_feature("web") or OS.has_environment("MM_LITE")
+
+## Browser builds of any kind: scenery is merged and effects are reused to keep WebGL
+## draw calls down. This changes nothing on screen.
+func web_batch() -> bool:
 	return OS.has_feature("web") or OS.has_environment("MM_LITE")
 
 func hq() -> bool:

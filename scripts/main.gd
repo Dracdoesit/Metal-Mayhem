@@ -35,6 +35,7 @@ func _ready() -> void:
 	if OS.has_feature("web") and not Game.settings.get("web_gfx_v32", false):
 		Game.settings.gfx = "low"
 		Game.settings.web_gfx_v32 = true
+
 	if args.has("gfx"):
 		Game.settings.gfx = args.gfx
 	if args.has("fixed-resolution"):
@@ -1228,7 +1229,7 @@ func _settings() -> void:
 		_settings())
 	v.add_child(bh)
 	# touch controls: button size and how see-through they are
-	if TouchControls.wanted() or OS.has_feature("web"):
+	if TouchControls.wanted():
 		var tsz := UI.button("TOUCH BUTTONS: " + str(s.get("touch_size", "medium")).to_upper(), 22)
 		tsz.pressed.connect(func():
 			var o: Array = TouchControls.SIZE_ORDER
