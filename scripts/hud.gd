@@ -395,6 +395,8 @@ func _weapon_panel() -> void:
 	p.offset_right = 440
 	p.offset_top = -128
 	p.offset_bottom = -20
+	# the phone layout fires items from their own buttons, so the bar is not shown at all
+	p.visible = not _phone
 	if _phone:
 		# shrink to the weapons actually carried, centred, and leave room for both thumbs
 		p.offset_left = 0

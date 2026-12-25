@@ -478,20 +478,19 @@ func _player_input() -> void:
 	i.fire = playing and held and player.sel == "mg"
 	i.special = playing and Input.is_action_just_pressed("fire_gun") and player.sel != "mg"
 	if touch and touch.simple:
-		# simple phone controls: the machine gun fires on its own at anything in the sights,
-		# and FIRE launches the chosen item (or the first one with ammo)
-		i.fire = playing and forward_target(player, 0.35, 90.0) != null
+		# phone layout: the car drives itself and the thumb only steers; BRAKE slows and
+		# reverses. GUN fires the machine gun while held, an item button fires that item.
+		i.throttle = -1.0 if touch.brake_held else 1.0
+		i.steer = -touch.steer
+		i.boost = touch.turbo_held
+		i.handbrake = false
+		i.fire = playing and touch.gun_held
 		i.special = false
-		if playing and Input.is_action_just_pressed("fire_gun"):
-			if player.sel in ["mg", "special"]:
-				for w in Data.WEAPON_ORDER:
-					if w not in ["mg", "special"] and player.has_ammo(w):
-						player.sel = w
-						break
-			if player.sel in ["mg", "special"]:
-				hud.toast("NO MISSILES: GRAB A PICKUP")
-			else:
+		if touch.fire_item != "":
+			if playing and player.has_ammo(touch.fire_item):
+				player.sel = touch.fire_item
 				i.special = true
+			touch.fire_item = ""
 	# dedicated special key: fires the driver's power whatever is selected
 	if playing and Input.is_action_just_pressed("use_special") and player.sig.n >= 1 and player.sp_cd <= 0.0 and player.frozen <= 0.0:
 		var keep := player.sel
@@ -710,7 +709,10 @@ func _fire_mg(c: Car) -> void:
 		tgt = forward_target(c, 0.22, 110.0)
 	elif Game.settings.get("aim_assist", "normal") != "off":
 		# aim assist Off: the gun fires straight down the barrel, no lock at all
-		tgt = forward_target(c, float(Game.AIM_CONE.get(Game.settings.get("aim_assist", "normal"), 0.3)), 130.0)
+		var cone := float(Game.AIM_CONE.get(Game.settings.get("aim_assist", "normal"), 0.3))
+		if touch and touch.simple and cone > 0.0:
+			cone = maxf(cone, 0.42)   # thumbs steer less precisely than keys
+		tgt = forward_target(c, cone, 130.0)
 	if tgt:
 		var aim := (tgt.center() + tgt.linear_velocity * (from.distance_to(tgt.center()) / 260.0) - from).normalized()
 		if c.ai:
